@@ -14,7 +14,8 @@ import time
 from typing import Any
 
 from .. import errors as E
-from ..session import Session, socket_pid
+from ..host_discovery import socket_pid
+from ..session import Session
 
 DESCRIPTION = (
     "List every KiCad instance whose IPC API socket can be found: endpoint, process id "
