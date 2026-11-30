@@ -3,8 +3,26 @@
 Chronological record of merged pull requests and closed issues, newest first.
 Maintained by the Loom Guide role; entries are appended automatically.
 
+### 2026-11-30
+
+- **PR #185**: refactor: move pure locator resolution to resolve_findings
+- **PR #156**: test: set a new mtime on byte-identical fake board saves
+- **Issue #184** (closed): Move pure finding-locator resolution out of show_findings.py
+- **Issue #155** (closed): Make mock save tests reliable when consecutive writes share a timestamp
+
+### 2026-11-28
+
+- **PR #183**: refactor: share layer, box-frame and unit helpers in tools/common
+- **PR #181**: perf: decode footprint LAY-02 details only for the board index
+- **PR #178**: refactor: move kipy item decoders and board readers to backend_readers
+- **Issue #182** (closed): Consolidate three duplicated C-1 filter and unit helpers into tools/common.py
+- **Issue #180** (closed): Decode footprint fields only when building the board index
+- **Issue #177** (closed): Move kipy item decoders and board readers out of backend.py
+
 ### 2026-11-27
 
+- **PR #176**: test: cache kct stdout per argv in test_show_findings
+- **Issue #175** (closed): Avoid running kct check three times on the same fixture in tests/test_show_findings.py
 - **PR #173**: perf: defer KiCad process and configuration probes
 - **Issue #172** (closed): Skip unused process and config probes in Session.probe when KiCad answers
 
