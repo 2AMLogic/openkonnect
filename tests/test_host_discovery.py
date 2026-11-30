@@ -81,8 +81,8 @@ def pgrep(rc: int) -> subprocess.CompletedProcess:
     return subprocess.CompletedProcess(["pgrep"], rc, stdout=b"", stderr=b"")
 
 
-def tasklist(stdout: str) -> subprocess.CompletedProcess:
-    return subprocess.CompletedProcess(["tasklist"], 0, stdout=stdout, stderr="")
+def tasklist(rc: int, stdout: str) -> subprocess.CompletedProcess:
+    return subprocess.CompletedProcess(["tasklist"], rc, stdout=stdout, stderr="")
 
 
 class FakeGlob:
@@ -329,7 +329,7 @@ def test_process_probe_matches_each_gui_process_in_tasklist_csv(monkeypatch, nam
         '"kicad-cli.exe","5100","Console","1","200,000 K"\n'
         f'"{name}.exe","4242","Console","1","1,000 K"\n'
     )
-    run = FakeRun(reply=tasklist(out))
+    run = FakeRun(reply=tasklist(0, out))
     monkeypatch.setattr(shutil, "which", which_lookup("tasklist"))
     monkeypatch.setattr(subprocess, "run", run)
     assert host_discovery.kicad_process_running() is True
@@ -338,7 +338,7 @@ def test_process_probe_matches_each_gui_process_in_tasklist_csv(monkeypatch, nam
 
 def test_process_probe_ignores_case_in_tasklist_csv(monkeypatch) -> None:
     pin_system(monkeypatch, "Windows")
-    run = FakeRun(reply=tasklist('"KICAD.EXE","4242","Console","1","1,000 K"\n'))
+    run = FakeRun(reply=tasklist(0, '"KICAD.EXE","4242","Console","1","1,000 K"\n'))
     monkeypatch.setattr(shutil, "which", which_lookup("tasklist"))
     monkeypatch.setattr(subprocess, "run", run)
     assert host_discovery.kicad_process_running() is True
@@ -355,15 +355,33 @@ def test_process_probe_ignores_case_in_tasklist_csv(monkeypatch) -> None:
 def test_process_probe_is_false_without_a_gui_process_in_tasklist_csv(monkeypatch, out) -> None:
     # kicad-cli shares the prefix but is not a GUI process and hosts no API server.
     pin_system(monkeypatch, "Windows")
-    run = FakeRun(reply=tasklist(out))
+    run = FakeRun(reply=tasklist(0, out))
     monkeypatch.setattr(shutil, "which", which_lookup("tasklist"))
     monkeypatch.setattr(subprocess, "run", run)
     assert host_discovery.kicad_process_running() is False
 
 
+@pytest.mark.parametrize("rc", [1, 2])
+@pytest.mark.parametrize(
+    "out",
+    [
+        '"kicad.exe","4242","Console","1","1,000 K"\n',
+        '"explorer.exe","900","Console","1","80,000 K"\n',
+        "",
+    ],
+)
+def test_process_probe_is_unknown_when_tasklist_exits_nonzero(monkeypatch, rc, out) -> None:
+    pin_system(monkeypatch, "Windows")
+    run = FakeRun(reply=tasklist(rc, out))
+    monkeypatch.setattr(shutil, "which", which_lookup("tasklist"))
+    monkeypatch.setattr(subprocess, "run", run)
+    assert host_discovery.kicad_process_running() is None
+    assert run.argvs == [["tasklist", "/FO", "CSV", "/NH"]]
+
+
 def test_process_probe_is_unknown_without_tasklist(monkeypatch) -> None:
     pin_system(monkeypatch, "Windows")
-    run = FakeRun(reply=tasklist('"kicad.exe","4242","Console","1","1,000 K"\n'))
+    run = FakeRun(reply=tasklist(0, '"kicad.exe","4242","Console","1","1,000 K"\n'))
     monkeypatch.setattr(shutil, "which", which_lookup())
     monkeypatch.setattr(subprocess, "run", run)
     assert host_discovery.kicad_process_running() is None
