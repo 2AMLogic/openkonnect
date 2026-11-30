@@ -5,6 +5,10 @@ Maintained by the Loom Guide role; entries are appended automatically.
 
 ### 2026-11-30
 
+- **PR #188**: refactor: move KiCad host discovery helpers to host_discovery
+- **PR #164**: perf(show_findings): skip the fingerprint and list scan for focus all
+- **Issue #186** (closed): Move black-box KiCad host discovery helpers out of session.py
+- **Issue #163** (closed): Skip unused focus bookkeeping in show_findings
 - **PR #185**: refactor: move pure locator resolution to resolve_findings
 - **PR #156**: test: set a new mtime on byte-identical fake board saves
 - **Issue #184** (closed): Move pure finding-locator resolution out of show_findings.py
