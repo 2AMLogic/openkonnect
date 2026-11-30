@@ -9,7 +9,7 @@ roadmap itself lives in [ROADMAP.md](ROADMAP.md).
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — only a human merge decision is missing.
 
-_None._
+- **#160**: chore(loom): resync installed Loom to v0.20.41
 
 ## Very Important
 
@@ -34,6 +34,9 @@ _None._
 Issues currently being built (`loom:building`).
 
 - **#142**: Treat empty list_footprints refs as an omitted filter
+- **#155**: Make mock save tests reliable when consecutive writes share a timestamp
+- **#157**: create-pr.sh exits 126 when the private defaults config exceeds the jq argument limit
+- **#163**: Skip unused focus bookkeeping in show_findings
 
 ## PRs Awaiting Review
 
@@ -45,7 +48,9 @@ PRs waiting on Judge (`loom:review-requested`).
 
 PRs that passed review and are queued for Champion auto-merge (`loom:pr`).
 
-_None._
+- **#156**: test: set a new mtime on byte-identical fake board saves
+- **#160**: chore(loom): resync installed Loom to v0.20.41
+- **#164**: perf(show_findings): skip the fingerprint and list scan for focus all
 
 ## Proposed
 
@@ -53,6 +58,8 @@ Issues carrying `loom:curated`.
 
 - **#113**: Re-derive the kicad-tools 0.24 black-box `kct route` claims against the locked 0.29 *(curated)*
 - **#142**: Treat empty list_footprints refs as an omitted filter *(curated)*
+- **#155**: Make mock save tests reliable when consecutive writes share a timestamp *(curated)*
+- **#157**: create-pr.sh exits 126 when the private defaults config exceeds the jq argument limit *(curated)*
 
 ## Proposed (Architect / Hermit)
 
@@ -66,14 +73,14 @@ _None._
 
 | Bucket | Count |
 |------|-------|
-| Operator merge-risk holds | 0 |
+| Operator merge-risk holds | 1 |
 | Very important | 0 |
 | Important | 0 |
 | Ready (`loom:issue`) | 0 |
-| In Progress (`loom:building`) | 1 |
+| In Progress (`loom:building`) | 4 |
 | PRs awaiting review | 1 |
-| Approved PRs awaiting merge | 0 |
-| Curated | 2 |
+| Approved PRs awaiting merge | 3 |
+| Curated | 4 |
 | Architect / Hermit proposals | 0 |
 | Active epics | 0 |
 <!-- guide:plan-body:end -->

@@ -76,8 +76,11 @@ def test_unknown_layer_is_invalid_argument():
 
 
 def test_non_string_filter_is_invalid_argument():
-    r = run(EditorFake(), net=5)
-    assert r["ok"] is False and r["error"]["code"] == "invalid_argument"
+    for bad in ({"net": 5}, {"layer": 5}):
+        fake = EditorFake()
+        r = run(fake, **bad)
+        assert r["ok"] is False and r["error"]["code"] == "invalid_argument", bad
+        assert "zones" not in fake.calls, bad
 
 
 def test_no_document():
