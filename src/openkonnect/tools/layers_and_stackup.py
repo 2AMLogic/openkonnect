@@ -10,7 +10,7 @@ from __future__ import annotations
 from typing import Any
 
 from ..session import Session
-from .common import mm, require_board
+from .common import mm, opt_mm, require_board
 
 DESCRIPTION = (
     "Describe the open board's layers and physical build-up, live, unsaved changes "
@@ -27,10 +27,6 @@ DESCRIPTION = (
 )
 
 
-def _mm_or_none(nm: float | None) -> float | None:
-    return None if nm is None else mm(nm)
-
-
 def describe_layers_and_stackup(data: dict[str, Any]) -> dict[str, Any]:
     """Turn the backend's layer/stackup data into the LAY-07 result (no IPC)."""
     stackup: list[dict[str, Any]] = []
@@ -42,7 +38,7 @@ def describe_layers_and_stackup(data: dict[str, Any]) -> dict[str, Any]:
                 "layer": row["layer"],
                 "user_name": row["user_name"],
                 "enabled": row["enabled"],
-                "thickness_mm": _mm_or_none(row["thickness_nm"]),
+                "thickness_mm": opt_mm(row["thickness_nm"]),
                 "material": row["material"],
                 "dielectric": None
                 if dielectric is None
@@ -53,7 +49,7 @@ def describe_layers_and_stackup(data: dict[str, Any]) -> dict[str, Any]:
                             "material": sub["material"],
                             "epsilon_r": sub["epsilon_r"],
                             "loss_tangent": sub["loss_tangent"],
-                            "thickness_mm": _mm_or_none(sub["thickness_nm"]),
+                            "thickness_mm": opt_mm(sub["thickness_nm"]),
                         }
                         for sub in dielectric["sub_layers"]
                     ],

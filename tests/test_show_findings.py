@@ -8,9 +8,11 @@ dict is copied into this file except the deliberately malformed ones.
 
 from __future__ import annotations
 
+import functools
 import json
 import re
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -18,20 +20,19 @@ from kicad_tools.findings import SCHEMA_VERSION, Finding
 from kicad_tools.validate.violations import DRCViolation as LegacyViolation
 
 from openkonnect.board_state import file_state
+from openkonnect.kct import find_kct
 from openkonnect.tools import findings as F
 from openkonnect.tools import show_findings as show_findings_mod
 from openkonnect.tools.get_selection import get_selection
-from openkonnect.tools.run_kct_handoff import find_kct
-from openkonnect.tools.show_findings import (
+from openkonnect.tools.resolve_findings import (
     _POINT_MESSAGES,
     BBOX_EMPTY_MESSAGE,
     NO_POINT_BBOX_EMPTY_NOTE,
     NO_POINT_BBOX_NOTE,
     NO_POINT_NAMES_BBOX_NOTE,
     NO_POINT_NOTE,
-    _focus_indices,
-    show_findings,
 )
+from openkonnect.tools.show_findings import _focus_indices, show_findings
 
 from .conftest import (
     SELECTION_BOARD,
@@ -53,6 +54,13 @@ def selected(fake):
 
 
 def kct_json(*argv: str) -> dict:
+    # kct is read-only on the fixture, so run each distinct command once per
+    # session; parse afresh so tests that mutate the payload stay isolated.
+    return json.loads(_kct_stdout(*argv))
+
+
+@functools.cache
+def _kct_stdout(*argv: str) -> str:
     kct = find_kct()
     if kct is None:
         pytest.skip("kct (kicad-tools) not found")
@@ -64,12 +72,13 @@ def kct_json(*argv: str) -> dict:
             f"stderr tail: {err_tail!r}"
         )
     try:
-        return json.loads(p.stdout)
+        json.loads(p.stdout)
     except ValueError as e:
         raise AssertionError(
             f"`kct {' '.join(argv)}` stdout is not JSON (rc={p.returncode}): {e}; "
             f"stderr tail: {err_tail!r}"
         ) from None
+    return p.stdout
 
 
 def courtyard(ref: str, x: float, y: float) -> Finding:
@@ -915,6 +924,19 @@ def test_point_messages_no_longer_carry_frame_reasons() -> None:
     # no_board_outline reasons are unreachable; #41's "board-level" wording
     # went with them.
     assert set(_POINT_MESSAGES) == {"empty_area"}
+
+
+def test_resolver_imports_without_the_selection_tool() -> None:
+    # The pure locator resolution lives in its own module (#184) so the Phase 4
+    # review tools can reuse it without the selection tool: importing it must
+    # not pull show_findings (cursor state, selection mutation) along.
+    code = (
+        "import sys; import openkonnect.tools.resolve_findings as R; "
+        "print(R.BoardIndex is not None, R.resolve is not None, "
+        "'openkonnect.tools.show_findings' in sys.modules)"
+    )
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    assert out.stdout.split() == ["True", "True", "False"], out.stdout + out.stderr
 
 
 # -- SES-10: selection -> real kct -> show_findings -> same selection ------------------

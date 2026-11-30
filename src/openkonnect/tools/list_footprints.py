@@ -19,6 +19,7 @@ from .common import (
     point_in_box,
     point_mm,
     require_board,
+    require_box_frame,
     str_list,
 )
 
@@ -102,12 +103,7 @@ def list_footprints(
     board = require_board(session)
     index = session.call(lambda b: b.board_index(board))
     offset = index.get("outline_nm")
-    if area and area["frame"] == "board" and offset is None:
-        raise E.invalid_argument(
-            "box.frame 'board' needs board-level Edge.Cuts shapes, and this board has none. "
-            "Use frame 'file'.",
-            frame_offset=frame_offset(None),
-        )
+    require_box_frame(area, offset)
     selected_ids: set[str] | None = None
     if selected_only:
         sel = session.call(lambda b: b.selection(board, ["footprint"]))

@@ -9,9 +9,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from .. import errors as E
 from ..session import Session
-from .common import check_str, is_layer, require_board
+from .common import check_str, parse_layer, require_board
 
 DESCRIPTION = (
     "List the copper zones and rule areas (keepouts) on the open board, live, unsaved "
@@ -61,12 +60,7 @@ def describe_zones(
 
 def list_zones(session: Session, net: Any = None, layer: Any = None) -> dict[str, Any]:
     net = check_str("net", net)
-    layer = check_str("layer", layer)
-    if layer is not None and not is_layer(layer):
-        raise E.invalid_argument(
-            f"Unknown layer {layer!r}. Use a canonical name such as 'F.Cu', 'In1.Cu' or 'B.Cu'.",
-            layer=layer,
-        )
+    layer = parse_layer(layer)
     ref = require_board(session)
     data = session.call(lambda b: b.zones(ref))
     result = describe_zones(data, net, layer)

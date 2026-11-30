@@ -175,6 +175,11 @@ def mm(nm: float) -> float:
     return round(nm / NM_PER_MM, 6)
 
 
+def opt_mm(nm: float | None) -> float | None:
+    """Nanometres to millimetres, or None when the value is not reported."""
+    return None if nm is None else mm(nm)
+
+
 def frame_offset(outline_nm: dict[str, int] | None) -> dict[str, Any]:
     """The ``board`` frame's origin in the ``file`` frame (C-1).
 
@@ -269,6 +274,19 @@ def is_layer(name: str) -> bool:
     return name in FIXED_LAYERS or bool(_INNER_CU.fullmatch(name) or _USER_LAYER.fullmatch(name))
 
 
+def parse_layer(layer: Any) -> str | None:
+    """The ``layer`` filter as a canonical name, or None when it is absent."""
+    from .. import errors as E
+
+    name = check_str("layer", layer)
+    if name is not None and not is_layer(name):
+        raise E.invalid_argument(
+            f"Unknown layer {name!r}. Use a canonical name such as 'F.Cu', 'In1.Cu' or 'B.Cu'.",
+            layer=name,
+        )
+    return name
+
+
 # -- the box filter (spec C-1) -------------------------------------------------
 
 #: The two coordinate frames a ``box`` filter may name. C-1 gives neither a default.
@@ -306,6 +324,18 @@ def parse_box(box: Any) -> dict[str, Any] | None:
         "x1_mm": max(x0, x1),
         "y1_mm": max(y0, y1),
     }
+
+
+def require_box_frame(box: dict[str, Any] | None, outline_nm: dict[str, int] | None) -> None:
+    """Refuse a ``board``-frame ``box`` filter when the board has no outline (C-1)."""
+    from .. import errors as E
+
+    if box is not None and box["frame"] == "board" and outline_nm is None:
+        raise E.invalid_argument(
+            "box.frame 'board' needs board-level Edge.Cuts shapes, and this board has none. "
+            "Use frame 'file'.",
+            frame_offset=frame_offset(None),
+        )
 
 
 def point_in_box(
