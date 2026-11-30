@@ -17,18 +17,16 @@ single connection). It provides:
 The SES-01 dirty-state tri-state and file fingerprints that the file-sync
 tools (#4) share are in :mod:`openkonnect.board_state`, which takes a
 :class:`Session` to reach the editor. This module does not import it.
+
+The black-box host probes that :class:`Session` uses as its defaults (socket
+discovery, the KiCad process check and the saved API preference) are in
+:mod:`openkonnect.host_discovery`, which imports nothing from this module.
 """
 
 from __future__ import annotations
 
 import contextlib
-import glob
-import json
 import os
-import platform
-import re
-import shutil
-import subprocess
 import threading
 import time
 from collections.abc import Callable
@@ -38,6 +36,14 @@ from typing import Any, TypeVar
 from . import errors as E
 from .backend import IpcBackend, KipyBackend
 from .errors import ErrorCode, OpenKonnectError
+from .host_discovery import (
+    api_enabled_in_config,
+    choose_socket,
+    default_socket,
+    find_sockets,
+    kicad_process_running,
+    socket_pid,
+)
 
 T = TypeVar("T")
 
@@ -45,9 +51,6 @@ DEFAULT_TIMEOUT_S = 5.0
 DEFAULT_REQUEST_TIMEOUT_S = 2.0
 DEFAULT_BUSY_RETRIES = 3
 DEFAULT_BUSY_BACKOFF_S = 0.25
-
-#: Executable names of KiCad GUI processes that can host the API server.
-KICAD_PROCESS_NAMES = ("kicad", "pcbnew", "eeschema")
 
 
 def _env_float(name: str, default: float) -> float:
@@ -101,122 +104,6 @@ class SessionConfig:
             "request_timeout_s": self.request_timeout_s,
             "busy_retries_max": self.busy_retries,
         }
-
-
-# -- discovery helpers (black-box, no IPC) -----------------------------------
-
-
-def find_sockets(explicit: str | None = None) -> list[str] | None:
-    """Candidate KiCad API socket URLs, or None when they cannot be listed.
-
-    KiCad 10 listens on ``api.sock`` in its temp directory, and appends the
-    process ID (``api-<pid>.sock``) when that name is taken. On Windows the
-    socket cannot be checked for on the filesystem, so None is returned and
-    the caller has to try the default.
-    """
-    if explicit:
-        return [explicit]
-    env = os.environ.get("KICAD_API_SOCKET")
-    if env:
-        return [env]
-    if platform.system() == "Windows":
-        return None
-    found: list[str] = []
-    home = os.environ.get("HOME")
-    dirs = ["/tmp/kicad"]
-    if home:
-        dirs.insert(0, f"{home}/.var/app/org.kicad.KiCad/cache/tmp/kicad")
-    for d in dirs:
-        found.extend(sorted(glob.glob(os.path.join(d, "api*.sock"))))
-    return [f"ipc://{p}" for p in found]
-
-
-def default_socket() -> str:
-    if platform.system() == "Windows":
-        import tempfile
-
-        return f"ipc://{tempfile.gettempdir()}\\kicad\\api.sock"
-    return "ipc:///tmp/kicad/api.sock"
-
-
-def socket_pid(socket: str) -> int | None:
-    m = re.search(r"api-(\d+)\.sock$", socket)
-    return int(m.group(1)) if m else None
-
-
-def choose_socket(sockets: list[str]) -> str:
-    """Prefer the default ``api.sock``; otherwise the first one found."""
-    for s in sockets:
-        if s.endswith("/api.sock"):
-            return s
-    return sockets[0]
-
-
-def kicad_process_running() -> bool | None:
-    """True/False if a KiCad GUI process is (not) running; None if unknown."""
-    try:
-        if platform.system() == "Windows":
-            if not shutil.which("tasklist"):
-                return None
-            out = subprocess.run(
-                ["tasklist", "/FO", "CSV", "/NH"],
-                capture_output=True,
-                text=True,
-                timeout=2,
-            ).stdout.lower()
-            return any(f'"{n}.exe"' in out for n in KICAD_PROCESS_NAMES)
-        if not shutil.which("pgrep"):
-            return None
-        rc = subprocess.run(
-            ["pgrep", "-x", "|".join(KICAD_PROCESS_NAMES)],
-            capture_output=True,
-            timeout=2,
-        ).returncode
-    except (OSError, subprocess.SubprocessError):
-        return None
-    if rc == 0:
-        return True
-    if rc == 1:
-        return False
-    return None
-
-
-def _kicad_config_roots() -> list[str]:
-    env = os.environ.get("KICAD_CONFIG_HOME")
-    if env:
-        return [env]
-    system = platform.system()
-    home = os.path.expanduser("~")
-    if system == "Darwin":
-        return [os.path.join(home, "Library", "Preferences", "kicad")]
-    if system == "Windows":
-        appdata = os.environ.get("APPDATA")
-        return [os.path.join(appdata, "kicad")] if appdata else []
-    xdg = os.environ.get("XDG_CONFIG_HOME") or os.path.join(home, ".config")
-    return [
-        os.path.join(xdg, "kicad"),
-        os.path.join(home, ".var", "app", "org.kicad.KiCad", "config", "kicad"),
-    ]
-
-
-def api_enabled_in_config() -> bool | None:
-    """The saved state of KiCad 10's "Enable KiCad API" preference, if readable.
-
-    Observed black-box: KiCad 10 stores it as ``api.enable_server`` in
-    ``<config>/10.0/kicad_common.json``. It is a hint only: the running KiCad
-    may not have applied a change yet.
-    """
-    for root in _kicad_config_roots():
-        for vdir in sorted(glob.glob(os.path.join(root, "10.*")), reverse=True):
-            path = os.path.join(vdir, "kicad_common.json")
-            try:
-                with open(path, encoding="utf-8") as f:
-                    value = json.load(f).get("api", {}).get("enable_server")
-            except (OSError, ValueError, AttributeError):
-                continue
-            if isinstance(value, bool):
-                return value
-    return None
 
 
 # -- probe result -------------------------------------------------------------
