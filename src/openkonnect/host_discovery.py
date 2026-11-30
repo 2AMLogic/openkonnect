@@ -84,13 +84,15 @@ def kicad_process_running() -> bool | None:
         if platform.system() == "Windows":
             if not shutil.which("tasklist"):
                 return None
-            out = subprocess.run(
+            result = subprocess.run(
                 ["tasklist", "/FO", "CSV", "/NH"],
                 capture_output=True,
                 text=True,
                 timeout=2,
-            ).stdout.lower()
-            return any(f'"{n}.exe"' in out for n in KICAD_PROCESS_NAMES)
+            )
+            if result.returncode != 0:
+                return None
+            return any(f'"{n}.exe"' in result.stdout.lower() for n in KICAD_PROCESS_NAMES)
         if not shutil.which("pgrep"):
             return None
         rc = subprocess.run(
