@@ -12,6 +12,7 @@ import functools
 import json
 import re
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -22,15 +23,15 @@ from openkonnect.board_state import file_state
 from openkonnect.kct import find_kct
 from openkonnect.tools import findings as F
 from openkonnect.tools.get_selection import get_selection
-from openkonnect.tools.show_findings import (
+from openkonnect.tools.resolve_findings import (
     _POINT_MESSAGES,
     BBOX_EMPTY_MESSAGE,
     NO_POINT_BBOX_EMPTY_NOTE,
     NO_POINT_BBOX_NOTE,
     NO_POINT_NAMES_BBOX_NOTE,
     NO_POINT_NOTE,
-    show_findings,
 )
+from openkonnect.tools.show_findings import show_findings
 
 from .conftest import (
     SELECTION_BOARD,
@@ -839,6 +840,19 @@ def test_point_messages_no_longer_carry_frame_reasons() -> None:
     # no_board_outline reasons are unreachable; #41's "board-level" wording
     # went with them.
     assert set(_POINT_MESSAGES) == {"empty_area"}
+
+
+def test_resolver_imports_without_the_selection_tool() -> None:
+    # The pure locator resolution lives in its own module (#184) so the Phase 4
+    # review tools can reuse it without the selection tool: importing it must
+    # not pull show_findings (cursor state, selection mutation) along.
+    code = (
+        "import sys; import openkonnect.tools.resolve_findings as R; "
+        "print(R.BoardIndex is not None, R.resolve is not None, "
+        "'openkonnect.tools.show_findings' in sys.modules)"
+    )
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    assert out.stdout.split() == ["True", "True", "False"], out.stdout + out.stderr
 
 
 # -- SES-10: selection -> real kct -> show_findings -> same selection ------------------
