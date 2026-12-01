@@ -3,8 +3,45 @@
 Chronological record of merged pull requests and closed issues, newest first.
 Maintained by the Loom Guide role; entries are appended automatically.
 
+### 2026-11-30
+
+- **PR #193**: fix: return None, not False, when tasklist exits nonzero on Windows
+- **Issue #192** (closed): kicad_process_running ignores tasklist's exit status on Windows, so a failed probe reads as False
+- **PR #191**: test: cover the KiCad host discovery probes' behaviour
+- **Issue #189** (closed): No direct unit tests for the real KiCad host discovery probes
+- **PR #188**: refactor: move KiCad host discovery helpers to host_discovery
+- **PR #164**: perf(show_findings): skip the fingerprint and list scan for focus all
+- **Issue #186** (closed): Move black-box KiCad host discovery helpers out of session.py
+- **Issue #163** (closed): Skip unused focus bookkeeping in show_findings
+- **PR #185**: refactor: move pure locator resolution to resolve_findings
+- **PR #156**: test: set a new mtime on byte-identical fake board saves
+- **Issue #184** (closed): Move pure finding-locator resolution out of show_findings.py
+- **Issue #155** (closed): Make mock save tests reliable when consecutive writes share a timestamp
+
+### 2026-11-28
+
+- **PR #183**: refactor: share layer, box-frame and unit helpers in tools/common
+- **PR #181**: perf: decode footprint LAY-02 details only for the board index
+- **PR #178**: refactor: move kipy item decoders and board readers to backend_readers
+- **Issue #182** (closed): Consolidate three duplicated C-1 filter and unit helpers into tools/common.py
+- **Issue #180** (closed): Decode footprint fields only when building the board index
+- **Issue #177** (closed): Move kipy item decoders and board readers out of backend.py
+
+### 2026-11-27
+
+- **PR #176**: test: cache kct stdout per argv in test_show_findings
+- **Issue #175** (closed): Avoid running kct check three times on the same fixture in tests/test_show_findings.py
+- **PR #173**: perf: defer KiCad process and configuration probes
+- **Issue #172** (closed): Skip unused process and config probes in Session.probe when KiCad answers
+
 ### 2026-11-26
 
+- **PR #170**: test: enumerate only the hash args sync_from_disk takes
+- **PR #166**: refactor: move kct runner and command guards to kct module
+- **PR #161**: perf: build the definition-pad list only in the selection path
+- **Issue #168** (closed): Skip 400 redundant calls in the sync_from_disk hash regression test
+- **Issue #165** (closed): Move kct discovery, runner and command validation out of run_kct_handoff.py
+- **Issue #158** (closed): Avoid building the footprint pad list discarded by the board index
 - **PR #154**: refactor: move dirty-state and fingerprint helpers to board_state
 - **Issue #153** (closed): Move board dirty-state and fingerprint helpers out of session.py
 
