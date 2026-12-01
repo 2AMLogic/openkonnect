@@ -5,6 +5,8 @@ Maintained by the Loom Guide role; entries are appended automatically.
 
 ### 2026-12-01
 
+- **PR #196**: refactor: collapse repeated MCP tool decorators into one factory
+- **Issue #169** (closed): Simplify repeated FastMCP tool decorators in build_server
 - **Issue #157** (closed): create-pr.sh exits 126 when the private defaults config exceeds the jq argument limit
 
 ### 2026-11-30
