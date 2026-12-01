@@ -5,6 +5,10 @@ Maintained by the Loom Guide role; entries are appended automatically.
 
 ### 2026-11-30
 
+- **PR #193**: fix: return None, not False, when tasklist exits nonzero on Windows
+- **Issue #192** (closed): kicad_process_running ignores tasklist's exit status on Windows, so a failed probe reads as False
+- **PR #191**: test: cover the KiCad host discovery probes' behaviour
+- **Issue #189** (closed): No direct unit tests for the real KiCad host discovery probes
 - **PR #188**: refactor: move KiCad host discovery helpers to host_discovery
 - **PR #164**: perf(show_findings): skip the fingerprint and list scan for focus all
 - **Issue #186** (closed): Move black-box KiCad host discovery helpers out of session.py
