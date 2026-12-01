@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import copy
 
-from openkonnect.tools.list_footprints import list_footprints
+from openkonnect.tools.list_footprints import describe_footprint, list_footprints
 
 from .conftest import EditorFake, make_session, selection_board_index
 
@@ -176,3 +176,18 @@ def test_footprint_without_value_is_listed():
     index["footprints"][0]["value"] = ""
     r = run(EditorFake(index))
     assert r["footprints"][0]["value"] == ""
+
+
+def test_reads_the_footprints_reader_not_the_board_index():
+    fake = EditorFake()
+    r = run(fake)
+    assert r["ok"] is True, r
+    assert r["footprints"][0]["value"] == "10k"
+    assert "footprints" in fake.calls
+    assert "board_index" not in fake.calls
+
+
+def test_pad_count_comes_from_the_reader_with_the_pads_list_as_fallback():
+    assert describe_footprint({"ref": "R1", "pad_count": 5}, None)["pad_count"] == 5
+    assert describe_footprint({"ref": "R1", "pads": [{}, {}]}, None)["pad_count"] == 2
+    assert describe_footprint({"ref": "R1"}, None)["pad_count"] == 0

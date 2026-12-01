@@ -20,6 +20,7 @@ from .backend_outline import _edge_outline, _outline
 from .backend_readers import (
     _board_index,
     _copper,
+    _footprints,
     _layers_and_stackup,
     _nets,
     _pads,
@@ -89,10 +90,20 @@ class IpcBackend(Protocol):
     def board_index(self, ref: BoardRef) -> dict[str, Any]:
         """Footprints (with their pads), copper items and nets, for resolving references.
 
-        Returns ``{"footprints": [...], "copper": [...], "nets": [...],
-        "outline_nm": box | None}``; items use the same dict form as
-        :meth:`selection`. A footprint item also carries ``value``, ``library_id``,
-        ``orientation_deg``, ``locked``, ``attributes`` and ``fields`` (LAY-02).
+        Returns ``{"footprints": [...], "copper": [...], "nets": [...]}``; items use
+        the same dict form as :meth:`selection`.
+        """
+        ...
+
+    def footprints(self, ref: BoardRef) -> dict[str, Any]:
+        """The board's footprints (LAY-02), as plain data.
+
+        Returns ``{"footprints": [fp, ...], "outline_nm": box | None}``. Each footprint has
+        ``id`` (session ID), ``ref``, ``layer`` (canonical name), ``position_nm`` (file
+        frame), ``value``, ``library_id``, ``orientation_deg``, ``locked``, ``attributes``
+        (``do_not_populate``, ``exclude_from_bom``, ``exclude_from_position_files``,
+        ``not_in_schematic``, ``mounting``), ``fields`` (name -> text) and ``pad_count``
+        (its definition's pads). ``outline_nm`` is the C-1 board-frame origin box.
         """
         ...
 
@@ -374,6 +385,9 @@ class KipyBackend:
 
     def board_index(self, ref: BoardRef) -> dict[str, Any]:
         return _board_index(self, ref)
+
+    def footprints(self, ref: BoardRef) -> dict[str, Any]:
+        return _footprints(self, ref)
 
     def nets(self, ref: BoardRef, include_items: bool = False) -> dict[str, Any]:
         return _nets(self, ref, include_items)

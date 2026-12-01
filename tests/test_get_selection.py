@@ -447,7 +447,75 @@ def test_index_pads_are_the_live_pads_and_no_definition_net_is_read(monkeypatch)
     assert nets_read == ["LIVE-1", "LIVE-2"]
 
 
-def test_index_footprint_carries_the_lay02_details():
+def test_board_index_decodes_neither_lay02_details_nor_the_outline(monkeypatch):
+    from openkonnect import backend_readers as readers_mod
+
+    r1 = _footprint("R1", "fp-r1", (("pad-r1-1", "1", "DEF-1"), ("pad-r1-2", "2", "DEF-2")))
+    backend = _backend(Board([r1]), {ed.GetBoundingBoxResponse: _boxes_reply({})})
+
+    def no_details(fp):
+        raise AssertionError("board_index decoded the LAY-02 details")
+
+    def no_outline(board):
+        raise AssertionError("board_index measured the Edge.Cuts outline")
+
+    monkeypatch.setattr(readers_mod, "_footprint_details", no_details)
+    monkeypatch.setattr(readers_mod, "_edge_outline", no_outline)
+
+    index = backend.board_index(_board_ref())
+
+    assert set(index) == {"footprints", "copper", "nets"}
+    [fp] = index["footprints"]
+    assert fp["ref"] == "R1"
+    assert "pads" in fp and "bbox_nm" in fp
+    lay02_keys = {"value", "library_id", "orientation_deg", "locked", "attributes", "fields"}
+    assert not lay02_keys & set(fp)
+
+
+def test_footprints_reader_makes_only_the_two_lay02_requests(monkeypatch):
+    from kipy.proto.common.types import KiCadObjectType
+
+    r1 = _footprint("R1", "fp-r1", (("pad-r1-1", "1", "DEF-1"), ("pad-r1-2", "2", "DEF-2")))
+    live = _pad("pad-r1-1", "1", "LIVE-1", 109_000_000, 60_000_000)
+    board = Board([r1], [live])
+    backend = _backend(board, {})
+
+    def forbidden(name):
+        def fail(*args):
+            raise AssertionError(f"the footprints reader called Board.{name}")
+
+        return fail
+
+    for name in ("get_pads", "get_tracks", "get_vias", "get_zones", "get_nets"):
+        monkeypatch.setattr(board, name, forbidden(name))
+    reads = []
+    real_get_footprints, real_get_items = board.get_footprints, board.get_items
+
+    def spy_footprints():
+        reads.append("get_footprints")
+        return real_get_footprints()
+
+    def spy_get_items(types):
+        reads.append(("get_items", list(types)))
+        return real_get_items(types)
+
+    monkeypatch.setattr(board, "get_footprints", spy_footprints)
+    monkeypatch.setattr(board, "get_items", spy_get_items)
+
+    data = backend.footprints(_board_ref())
+
+    assert reads == ["get_footprints", ("get_items", [KiCadObjectType.KOT_PCB_SHAPE])]
+    assert backend._kicad._client.sent == []
+    assert set(data) == {"footprints", "outline_nm"}
+    assert data["outline_nm"] is None
+    [fp] = data["footprints"]
+    assert fp["id"] == "fp-r1"
+    assert fp["ref"] == "R1"
+    assert fp["pad_count"] == 2
+    assert "pads" not in fp and "bbox_nm" not in fp
+
+
+def test_footprints_reader_carries_the_lay02_details():
     fp = board_types_pb2.FootprintInstance()
     fp.id.value = "fp-a"
     fp.reference_field.text.text.text = "U7"
@@ -461,11 +529,9 @@ def test_index_footprint_carries_the_lay02_details():
     fp.attributes.mounting_style = board_types_pb2.FootprintMountingStyle.FMS_SMD
     extra = fp.definition.items.add()
     extra.Pack(board_types_pb2.Field(name="MPN", text=board_types_pb2.BoardText()))
-    backend = _backend(
-        Board([FootprintInstance(fp)]), {ed.GetBoundingBoxResponse: _boxes_reply({})}
-    )
+    backend = _backend(Board([FootprintInstance(fp)]), {})
 
-    [d] = backend.board_index(_board_ref())["footprints"]
+    [d] = backend.footprints(_board_ref())["footprints"]
 
     assert d["id"] == "fp-a"
     assert d["ref"] == "U7"
@@ -478,3 +544,4 @@ def test_index_footprint_carries_the_lay02_details():
     assert d["attributes"]["mounting"] == "smd"
     assert d["attributes"]["exclude_from_bom"] is False
     assert d["fields"] == {}
+    assert d["pad_count"] == 0
