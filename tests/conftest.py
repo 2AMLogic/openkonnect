@@ -211,6 +211,7 @@ def opened(live_session):
 
 SELECTION_BOARD = os.path.join(os.path.dirname(__file__), "fixtures", "selection.kicad_pcb")
 MM = 1_000_000
+LAY02_DETAIL_KEYS = ("value", "library_id", "orientation_deg", "locked", "attributes", "fields")
 
 
 def _box(x0: float, y0: float, x1: float, y1: float) -> dict[str, int]:
@@ -571,7 +572,25 @@ class EditorFake(FakeBackend):
 
     def board_index(self, ref: BoardRef) -> dict[str, Any]:
         self.calls.append("board_index")
-        return self.index
+        return {
+            "footprints": [
+                {k: v for k, v in fp.items() if k not in LAY02_DETAIL_KEYS}
+                for fp in self.index["footprints"]
+            ],
+            "copper": self.index["copper"],
+            "nets": self.index["nets"],
+        }
+
+    def footprints(self, ref: BoardRef) -> dict[str, Any]:
+        self.calls.append("footprints")
+        fps = [
+            {
+                **{k: v for k, v in fp.items() if k not in ("pads", "bbox_nm")},
+                "pad_count": len(fp["pads"]),
+            }
+            for fp in self.index["footprints"]
+        ]
+        return {"footprints": fps, "outline_nm": self.index["outline_nm"]}
 
     def nets(self, ref: BoardRef, include_items: bool = False) -> dict[str, Any]:
         self.calls.append("nets")

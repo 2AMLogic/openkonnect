@@ -66,7 +66,7 @@ def parse_side(side: Any) -> str | None:
 
 
 def describe_footprint(fp: dict[str, Any], offset_nm: dict[str, int] | None) -> dict[str, Any]:
-    """One footprint of the board index as a LAY-02 entry (no IPC)."""
+    """One footprint of the backend's ``footprints`` reader as a LAY-02 entry (no IPC)."""
     pos = point_mm(fp.get("position_nm"))
     entry: dict[str, Any] = {
         "ref": fp["ref"],
@@ -82,7 +82,7 @@ def describe_footprint(fp: dict[str, Any], offset_nm: dict[str, int] | None) -> 
     entry["locked"] = fp.get("locked")
     entry["attributes"] = fp.get("attributes")
     entry["fields"] = fp.get("fields")
-    entry["pad_count"] = len(fp.get("pads", []))
+    entry["pad_count"] = fp["pad_count"] if "pad_count" in fp else len(fp.get("pads", []))
     return entry
 
 
@@ -101,8 +101,8 @@ def list_footprints(
     want_side = parse_side(side)
     area = parse_box(box)
     board = require_board(session)
-    index = session.call(lambda b: b.board_index(board))
-    offset = index.get("outline_nm")
+    data = session.call(lambda b: b.footprints(board))
+    offset = data.get("outline_nm")
     require_box_frame(area, offset)
     selected_ids: set[str] | None = None
     if selected_only:
@@ -110,7 +110,7 @@ def list_footprints(
         selected_ids = {i["id"] for i in sel["items"] if i.get("kind") == "footprint"}
 
     kept = []
-    for fp in index["footprints"]:
+    for fp in data["footprints"]:
         if wanted is not None and fp["ref"] not in wanted:
             continue
         if want_side and side_of(fp.get("layer")) != want_side:
@@ -136,6 +136,6 @@ def list_footprints(
         "board": {"path": board.path},
     }
     if wanted is not None:
-        have = {f["ref"] for f in index["footprints"]}
+        have = {f["ref"] for f in data["footprints"]}
         result["refs_not_on_board"] = sorted(wanted - have)
     return result

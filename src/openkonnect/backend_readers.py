@@ -1,8 +1,8 @@
-"""Selection, board index and the LAY-03..LAY-07 board readers for the kipy backend.
+"""Selection, board index and the LAY-02..LAY-07 board readers for the kipy backend.
 
-The kipy item decoders, selection (#5), board index and net / zone / stackup /
-copper / pad reader block moved here out of ``backend.py``: it is pure kipy
-decoding over the board a ``KipyBackend`` holds, reached only through that
+The kipy item decoders, selection (#5), board index and footprint / net / zone /
+stackup / copper / pad reader block moved here out of ``backend.py``: it is pure
+kipy decoding over the board a ``KipyBackend`` holds, reached only through that
 class's one-line delegators. See the banner below for why the selection path
 sends its own requests instead of calling kipy's ``get_selection``.
 """
@@ -291,7 +291,6 @@ def _board_index(self: KipyBackend, ref: BoardRef) -> dict[str, Any]:
             by_fp.setdefault(d["ref"], []).append(d)
     for fp in footprints:
         d = _describe(fp, "footprint", owners)
-        d.update(_footprint_details(fp))
         d["bbox_nm"] = boxes.get(d["id"] or "")
         d["pads"] = by_fp.get(d["ref"], [])
         fps.append(d)
@@ -301,8 +300,19 @@ def _board_index(self: KipyBackend, ref: BoardRef) -> dict[str, Any]:
         d["bbox_nm"] = boxes.get(d["id"] or "")
         cu.append(d)
     nets = [n.name for n in board.get_nets() if n.name]
+    return {"footprints": fps, "copper": cu, "nets": nets}
+
+
+def _footprints(self: KipyBackend, ref: BoardRef) -> dict[str, Any]:
+    board = self._board(ref)
+    fps = []
+    for fp in board.get_footprints():
+        d = _describe(fp, "footprint", {})
+        d.update(_footprint_details(fp))
+        d["pad_count"] = len(fp.definition.pads)
+        fps.append(d)
     _, outline = _edge_outline(board)
-    return {"footprints": fps, "copper": cu, "nets": nets, "outline_nm": outline}
+    return {"footprints": fps, "outline_nm": outline}
 
 
 def _nets(self: KipyBackend, ref: BoardRef, include_items: bool = False) -> dict[str, Any]:
