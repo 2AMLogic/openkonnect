@@ -3,6 +3,10 @@
 Chronological record of merged pull requests and closed issues, newest first.
 Maintained by the Loom Guide role; entries are appended automatically.
 
+### 2026-12-01
+
+- **Issue #157** (closed): create-pr.sh exits 126 when the private defaults config exceeds the jq argument limit
+
 ### 2026-11-30
 
 - **PR #193**: fix: return None, not False, when tasklist exits nonzero on Windows
