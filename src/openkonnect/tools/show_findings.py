@@ -295,7 +295,7 @@ def show_findings(
     focused, focus_info = _focus_indices(session, focus_v, len(items), items)
 
     per: list[dict[str, Any]] = []
-    ids: list[str] = []
+    selected_ids: dict[str, None] = {}
     for i, locs in enumerate(extracted):
         d = F.as_dict(items[i]) or {}
         r = resolve(index, locs)
@@ -303,9 +303,14 @@ def show_findings(
             r["unresolved"] = [
                 {"locator": None, "reason": "no_locator", "message": NO_LOCATOR_MESSAGE}
             ]
-        in_focus = i in focused
-        if in_focus:
-            ids.extend(x for x in r["ids"] if x not in ids)
+        if i not in focused:
+            action = "not_focused"
+        elif not r["ids"]:
+            action = "nothing_to_select"
+        else:
+            for x in r["ids"]:
+                selected_ids[x] = None
+            action = "selected"
         has_point = any(p.get("kind") == "point" for p in r["points"])
         point_note = None if has_point else _point_note(r["points"], r["resolved"])
         per.append(
@@ -322,11 +327,11 @@ def show_findings(
                 "has_point": has_point,
                 **({} if has_point or point_note is None else {"point_note": point_note}),
                 "possibly_stale": stale["possibly_stale"],
-                "_ids": r["ids"],
-                "_focus": in_focus,
+                "action": action,
             }
         )
 
+    ids = list(selected_ids)
     selection: dict[str, Any] | None = None
     if ids:
         session.call(lambda b: b.set_selection(ref, ids))
@@ -343,14 +348,6 @@ def show_findings(
             "requested_items": len(ids),
             "missing_after_select": [x for x in ids if x not in observed],
         }
-    for f in per:
-        fids, in_focus = f.pop("_ids"), f.pop("_focus")
-        if not in_focus:
-            f["action"] = "not_focused"
-        elif not fids:
-            f["action"] = "nothing_to_select"
-        else:
-            f["action"] = "selected"
 
     totals = {
         "findings": len(per),
