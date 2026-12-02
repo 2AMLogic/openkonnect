@@ -570,6 +570,15 @@ class EditorFake(FakeBackend):
             "outline_nm": self.index["outline_nm"],
         }
 
+    def selected_ids(self, ref: BoardRef, kinds: list[str] | None = None) -> list[str]:
+        self.calls.append("selected_ids")
+        by_id = self.items_by_id()
+        return [
+            i
+            for i in self.selected
+            if i and i in by_id and (not kinds or by_id[i]["kind"] in kinds)
+        ]
+
     def board_index(self, ref: BoardRef) -> dict[str, Any]:
         self.calls.append("board_index")
         return {
