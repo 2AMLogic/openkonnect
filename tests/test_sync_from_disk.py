@@ -14,13 +14,17 @@ from openkonnect.board_state import board_dirty_state
 from openkonnect.tools.sync_from_disk import sync_from_disk
 
 from .conftest import make_session
-from .test_save_before_external_write import (
+from .file_sync_fakes import (
     CODES,
     EDITED_TEXT,
     FILE_TEXT,
+    KICAD_EDITED,
+    KICAD_EDITOR,
     SyncFake,
     board_on_disk,
     connection_cases,
+    file_written_after_first_read,
+    kicad_save_form,
     sha,
 )
 
@@ -376,8 +380,6 @@ def test_snapshot_never_relaxes_a_changed_editor(tmp_path):
 
 
 def test_board_dirty_state_canonical_match_is_false_only_on_the_measured_version(tmp_path):
-    from .test_save_before_external_write import KICAD_EDITOR, kicad_save_form
-
     ref = board_on_disk(tmp_path, kicad_save_form(KICAD_EDITOR))
     ds = dirty_state(SyncFake(ref, KICAD_EDITOR), ref)
     assert ds.dirty is False
@@ -391,8 +393,6 @@ def test_board_dirty_state_canonical_match_is_false_only_on_the_measured_version
 
 @pytest.mark.parametrize("baseline", [None, "garbage", sha(KCT_TEXT)])
 def test_board_dirty_state_canonical_difference_is_never_false(tmp_path, baseline):
-    from .test_save_before_external_write import KICAD_EDITED, KICAD_EDITOR, kicad_save_form
-
     ref = board_on_disk(tmp_path, kicad_save_form(KICAD_EDITOR))
     ds = dirty_state(SyncFake(ref, KICAD_EDITED), ref, editor_baseline_sha256=baseline)
     assert ds.dirty is not False
@@ -400,8 +400,6 @@ def test_board_dirty_state_canonical_difference_is_never_false(tmp_path, baselin
 
 def test_caller_hash_still_never_gives_false_on_the_measured_version(tmp_path):
     # Editor equals a caller hash of itself, file differs by more than the ignore list.
-    from .test_save_before_external_write import KICAD_EDITED, KICAD_EDITOR, kicad_save_form
-
     ref = board_on_disk(tmp_path, kicad_save_form(KICAD_EDITOR))
     ds = dirty_state(SyncFake(ref, KICAD_EDITED), ref, editor_baseline_sha256=sha(KICAD_EDITED))
     assert ds.dirty == "unknown"
@@ -411,8 +409,6 @@ def test_public_sync_after_a_kicad_save_reloads_without_discard(tmp_path):
     # Curator question 3: a canonical match gives dirty false in every caller, so a
     # plain sync_from_disk after the user saved from KiCad reloads (here the file is
     # the KiCad save itself, unchanged).
-    from .test_save_before_external_write import KICAD_EDITOR, kicad_save_form
-
     ref = board_on_disk(tmp_path, kicad_save_form(KICAD_EDITOR))
     fake = SyncFake(ref, KICAD_EDITOR)
     r = sync(make_session(fake))
@@ -425,12 +421,6 @@ def test_file_written_after_the_expected_hash_check_is_not_clean(tmp_path, monke
     # The clean state must be proven on the bytes whose hash was checked against
     # expected_hash; a write in between leaves it unknown (Judge on PR #48, item 2).
     from openkonnect.tools import sync_from_disk as sync_mod
-
-    from .test_save_before_external_write import (
-        KICAD_EDITOR,
-        file_written_after_first_read,
-        kicad_save_form,
-    )
 
     first = kicad_save_form(KICAD_EDITOR)
     ref = board_on_disk(tmp_path, first)
