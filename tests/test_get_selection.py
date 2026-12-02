@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+import pytest
 from google.protobuf.any_pb2 import Any as AnyProto
 from kipy.board_types import FootprintInstance, Pad
 from kipy.proto.board import board_types_pb2
@@ -285,6 +286,32 @@ def _boxes_reply(boxes):
 
 def _board_ref():
     return BoardRef(None, "board.kicad_pcb", handle=base_types_pb2.DocumentSpecifier())
+
+
+@pytest.mark.parametrize(
+    ("kinds", "expected"),
+    [(["footprint"], ["fp-r1"]), (None, ["fp-r1", "pad-1"]), ([], ["fp-r1", "pad-1"])],
+)
+def test_selected_ids_reads_only_get_selection(monkeypatch, kinds, expected):
+    from kipy.proto.common.types import KiCadObjectType
+
+    fp = _footprint("R1", "fp-r1", ())
+    pad = _pad("pad-1", "1", "GND", 0, 0)
+    reply = ed.SelectionResponse(
+        items=[_packed(fp.proto), _packed(pad.proto), _packed(board_types_pb2.FootprintInstance())]
+    )
+    backend = _backend(None, {ed.SelectionResponse: reply})
+
+    def forbid_definition(fp):
+        raise AssertionError("reading selected IDs accessed the footprint definition")
+
+    monkeypatch.setattr(FootprintInstance, "definition", property(forbid_definition))
+    ref = _board_ref()
+    assert backend.selected_ids(ref, kinds) == expected
+    [request] = backend._kicad._client.sent
+    assert isinstance(request, ed.GetSelection)
+    assert request.header.document == ref.handle
+    assert list(request.types) == ([KiCadObjectType.KOT_PCB_FOOTPRINT] if kinds else [])
 
 
 def test_selected_footprint_reports_the_pad_nets_kipy_sent_with_it():

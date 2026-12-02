@@ -212,7 +212,7 @@ def _describe(item: Any, kind: str, owners: dict[str, tuple[str, str]]) -> dict[
 
 
 def _read_selection(
-    kicad_client: Any, doc: Any, types: list[Any]
+    kicad_client: Any, doc: Any, kinds: list[str] | None
 ) -> tuple[list[Any], dict[str, int]]:
     from kipy.board_types import (
         BoardShape,
@@ -225,7 +225,8 @@ def _read_selection(
 
     cmd = ed.GetSelection()
     cmd.header.document.CopyFrom(doc)
-    cmd.types.extend(types)
+    table = _kind_types()
+    cmd.types.extend(table[k] for k in (kinds or []))
     resp = kicad_client.send(cmd, ed.SelectionResponse)
     items: list[Any] = []
     undescribed: dict[str, int] = {}
@@ -250,9 +251,7 @@ def _read_selection(
 def _selection(self: KipyBackend, ref: BoardRef, kinds: list[str] | None = None) -> dict[str, Any]:
     board = self._board(ref)
     client = self._kicad._client
-    table = _kind_types()
-    types = [table[k] for k in (kinds or [])]
-    items, undescribed = _read_selection(client, ref.handle, types)
+    items, undescribed = _read_selection(client, ref.handle, kinds)
     owners = (
         _pad_owners(list(board.get_footprints()))
         if any(_kind_of(i) == "pad" for i in items)
@@ -272,6 +271,15 @@ def _selection(self: KipyBackend, ref: BoardRef, kinds: list[str] | None = None)
         described.append(d)
     _, outline = _edge_outline(board)
     return {"items": described, "undescribed": undescribed, "outline_nm": outline}
+
+
+def _selected_ids(self: KipyBackend, ref: BoardRef, kinds: list[str] | None = None) -> list[str]:
+    items, _ = _read_selection(self._kicad._client, ref.handle, kinds)
+    return [
+        item_id
+        for item in items
+        if (not kinds or _kind_of(item) in kinds) and (item_id := _item_id(item))
+    ]
 
 
 def _board_index(self: KipyBackend, ref: BoardRef) -> dict[str, Any]:

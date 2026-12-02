@@ -24,6 +24,7 @@ from .backend_readers import (
     _layers_and_stackup,
     _nets,
     _pads,
+    _selected_ids,
     _selection,
     _set_selection,
     _zones,
@@ -85,6 +86,10 @@ class IpcBackend(Protocol):
         (file frame, nm). Items the client cannot decode are counted in
         ``undescribed``, never dropped.
         """
+        ...
+
+    def selected_ids(self, ref: BoardRef, kinds: list[str] | None = None) -> list[str]:
+        """Session IDs of selected items, optionally filtered by kind."""
         ...
 
     def board_index(self, ref: BoardRef) -> dict[str, Any]:
@@ -382,6 +387,9 @@ class KipyBackend:
 
     def selection(self, ref: BoardRef, kinds: list[str] | None = None) -> dict[str, Any]:
         return _selection(self, ref, kinds)
+
+    def selected_ids(self, ref: BoardRef, kinds: list[str] | None = None) -> list[str]:
+        return _selected_ids(self, ref, kinds)
 
     def board_index(self, ref: BoardRef) -> dict[str, Any]:
         return _board_index(self, ref)

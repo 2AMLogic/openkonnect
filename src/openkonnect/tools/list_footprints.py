@@ -106,8 +106,7 @@ def list_footprints(
     require_box_frame(area, offset)
     selected_ids: set[str] | None = None
     if selected_only:
-        sel = session.call(lambda b: b.selection(board, ["footprint"]))
-        selected_ids = {i["id"] for i in sel["items"] if i.get("kind") == "footprint"}
+        selected_ids = set(session.call(lambda b: b.selected_ids(board, ["footprint"])))
 
     kept = []
     for fp in data["footprints"]:

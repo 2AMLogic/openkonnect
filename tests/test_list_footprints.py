@@ -146,9 +146,13 @@ def test_board_frame_box_without_an_outline_is_refused():
 def test_selected_only_and_empty_selection():
     fake = EditorFake()
     assert run(fake, selected_only=True)["footprints"] == []
+    fake.calls.clear()
     fake.selected = [fake.id_of("R2"), fake.id_of("R3.1")]  # a pad is not a footprint
-    r = run(fake, selected_only=True)
+    r = run(fake, selected_only=True, refs=["R1", "R2", "R404"])
     assert refs(r) == ["R2"]
+    assert r["refs_not_on_board"] == ["R404"]
+    assert fake.calls.count("footprints") == fake.calls.count("selected_ids") == 1
+    assert "selection" not in fake.calls
 
 
 def test_filters_combine():
