@@ -3,6 +3,11 @@
 Chronological record of merged pull requests and closed issues, newest first.
 Maintained by the Loom Guide role; entries are appended automatically.
 
+### 2026-12-02
+
+- **PR #204**: test: move shared file-sync fakes into tests/file_sync_fakes.py
+- **Issue #203** (closed): Move shared file-sync fakes out of the save test module
+
 ### 2026-12-01
 
 - **PR #200**: perf: split footprints reader out of board_index to cut IPC calls
