@@ -890,6 +890,102 @@ def test_a_changed_finding_list_still_restarts_the_cursor():
     )
 
 
+def test_overlapping_findings_deduplicate_ids_in_first_seen_order_and_keep_actions():
+    fs = [
+        Finding(rule_id="r", severity="warning", message="", refs=["R2", "R1"]),
+        Finding(rule_id="r", severity="warning", message="", refs=["R99"]),
+        Finding(rule_id="r", severity="warning", message="", refs=["R1", "R3", "R2"]),
+        # Focused finding whose resolved item was already requested by finding 0.
+        Finding(rule_id="r", severity="warning", message="", refs=["R2"]),
+    ]
+    fake = EditorFake()
+    r = show(fake, fs)
+    assert r["ok"] is True, r
+
+    expected_ids = [fake.id_of("R2"), fake.id_of("R1"), fake.id_of("R3")]
+    assert fake.set_calls == [expected_ids]
+    assert fake.calls[-2:] == ["set_selection", "selection"]
+    assert r["selection_changed"] is True
+    assert r["selection"]["footprints"] == ["R1", "R2", "R3"]
+    assert r["selection"]["count"] == 3
+    assert r["selection"]["requested_items"] == 3
+    assert r["selection"]["missing_after_select"] == []
+    assert r["totals"]["selected_items"] == 3
+    assert [f["action"] for f in r["findings"]] == [
+        "selected",
+        "nothing_to_select",
+        "selected",
+        "selected",
+    ]
+    assert all("_ids" not in f and "_focus" not in f for f in r["findings"])
+
+
+def test_missing_after_select_retains_first_seen_request_order():
+    class PartialSelectFake(EditorFake):
+        def __init__(self, drop_refs: set[str]) -> None:
+            super().__init__()
+            self._drop_ids = {self.id_of(ref) for ref in drop_refs}
+
+        def set_selection(self, ref, ids):
+            super().set_selection(ref, ids)
+            self.selected = [i for i in self.selected if i not in self._drop_ids]
+
+    fs = [
+        Finding(rule_id="r", severity="warning", message="", refs=["R2", "R1"]),
+        Finding(rule_id="r", severity="warning", message="", refs=["R1", "R3", "R2"]),
+    ]
+    fake = PartialSelectFake(drop_refs={"R3", "R2"})
+    r = show(fake, fs)
+    assert r["ok"] is True, r
+
+    expected_ids = [fake.id_of("R2"), fake.id_of("R1"), fake.id_of("R3")]
+    assert fake.set_calls == [expected_ids]
+    assert fake.calls[-2:] == ["set_selection", "selection"]
+    assert r["selection"]["requested_items"] == 3
+    assert r["totals"]["selected_items"] == 3
+    assert r["selection"]["count"] == 1
+    assert r["selection"]["footprints"] == ["R1"]
+    assert r["selection"]["missing_after_select"] == [fake.id_of("R2"), fake.id_of("R3")]
+
+
+def test_unfocused_and_unresolved_focused_findings_preserve_existing_selection():
+    fs = [
+        Finding(rule_id="r", severity="warning", message="", refs=["R2", "R1"]),
+        Finding(rule_id="r", severity="warning", message="", refs=["R99"]),
+        Finding(rule_id="r", severity="warning", message="", refs=["R1"]),
+    ]
+    fake = EditorFake()
+    existing = [fake.id_of("R3")]
+    fake.selected = list(existing)
+
+    r_empty = show(fake, fs, focus=1)
+    assert r_empty["ok"] is True, r_empty
+    assert [f["action"] for f in r_empty["findings"]] == [
+        "not_focused",
+        "nothing_to_select",
+        "not_focused",
+    ]
+    assert r_empty["selection"] is None
+    assert r_empty["selection_changed"] is False
+    assert r_empty["totals"]["selected_items"] == 0
+    assert fake.set_calls == []
+    assert "set_selection" not in fake.calls
+    assert "selection" not in fake.calls
+    assert fake.selected == existing
+
+    r_one = show(fake, fs, focus=2)
+    assert r_one["ok"] is True, r_one
+    assert [f["action"] for f in r_one["findings"]] == [
+        "not_focused",
+        "not_focused",
+        "selected",
+    ]
+    assert fake.set_calls == [[fake.id_of("R1")]]
+    assert r_one["selection"]["requested_items"] == 1
+    assert r_one["totals"]["selected_items"] == 1
+    assert r_one["selection"]["footprints"] == ["R1"]
+
+
 def test_input_hash_mismatch_flags_possibly_stale_but_still_resolves():
     report = {
         "pcb_sha256": "0" * 64,
