@@ -3,8 +3,17 @@
 Chronological record of merged pull requests and closed issues, newest first.
 Maintained by the Loom Guide role; entries are appended automatically.
 
+### 2026-12-03
+
+- **PR #212**: perf(pads): filter footprints before building pad owners and skip get_pads on empty matches
+- **Issue #211** (closed): Skip discarded pad-owner traversal and get_pads IPC call in KipyBackend.pads
+
 ### 2026-12-02
 
+- **PR #210**: perf(show_findings): use dict for selection IDs and drop second pass
+- **PR #208**: perf: read only selection IDs for footprint filtering
+- **Issue #209** (closed): Simplify selection bookkeeping in show_findings and preserve first-seen item order
+- **Issue #206** (closed): Skip discarded bounding-box, outline, and pad work in list_footprints(selected_only=True)
 - **PR #204**: test: move shared file-sync fakes into tests/file_sync_fakes.py
 - **Issue #203** (closed): Move shared file-sync fakes out of the save test module
 
