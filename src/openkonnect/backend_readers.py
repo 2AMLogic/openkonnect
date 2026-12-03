@@ -556,20 +556,27 @@ def _pad_net(pad: Any) -> dict[str, Any]:
 def _pads(self: KipyBackend, ref: BoardRef, refs: list[str] | None = None) -> dict[str, Any]:
     board = self._board(ref)
     footprints = list(board.get_footprints())
-    owners = _pad_owners(footprints)
+    fp_refs = [_footprint_ref(fp) for fp in footprints]
     wanted = set(refs) if refs is not None else None
+    matched = (
+        footprints
+        if wanted is None
+        else [fp for fp, r in zip(footprints, fp_refs, strict=True) if r in wanted]
+    )
+    owners = _pad_owners(matched)
     out = []
-    for p in board.get_pads():
-        owner = owners.get(p.id.value or "")
-        if owner is None or (wanted is not None and owner[0] not in wanted):
-            continue
-        d: dict[str, Any] = {"ref": owner[0], "pad": owner[1], "position_nm": _vec(p.position)}
-        d.update(_pad_net(p))
-        d.update(_pad_geometry(p))
-        out.append(d)
+    if owners:
+        for p in board.get_pads():
+            owner = owners.get(p.id.value or "")
+            if owner is None:
+                continue
+            d: dict[str, Any] = {"ref": owner[0], "pad": owner[1], "position_nm": _vec(p.position)}
+            d.update(_pad_net(p))
+            d.update(_pad_geometry(p))
+            out.append(d)
     _, outline = _edge_outline(board)
     return {
-        "footprints": [_footprint_ref(fp) for fp in footprints],
+        "footprints": fp_refs,
         "pads": out,
         "outline_nm": outline,
     }
