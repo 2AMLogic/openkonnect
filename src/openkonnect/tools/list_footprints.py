@@ -3,7 +3,8 @@
 Reads the editor's own state, unsaved changes included. Coordinates are in mm in
 the ``file`` frame, with the ``board`` frame position beside it and the offset
 between the two (C-1). A field KiCad 10's IPC API does not supply is ``null``,
-never guessed. A filter that matches nothing gives an empty list.
+never guessed. A filter that matches nothing gives an empty list; an empty ``refs``
+(``[]`` or ``""``) is no reference filter at all, the same as leaving it out.
 """
 
 from __future__ import annotations
@@ -32,7 +33,10 @@ DESCRIPTION = (
     "filters: refs (reference designators), side ('front'|'back'), box "
     "({x0_mm, y0_mm, x1_mm, y1_mm, frame: 'file'|'board'}; the frame is required; "
     "keeps footprints whose position is inside), selected_only (only what is selected "
-    "in the editor). A filter matching nothing is an empty list."
+    'in the editor). An empty refs ([] or "") means no reference filter, the same as '
+    "omitting it. A filter matching nothing is an empty list: that happens when an "
+    "explicit filter (a non-empty refs, a side, a box or selected_only) excludes every "
+    "footprint, and refs_not_on_board names any requested reference that is absent."
 )
 
 SIDES = ("front", "back")
@@ -47,14 +51,11 @@ def side_of(layer: str | None) -> str | None:
 
 
 def parse_refs(refs: Any) -> set[str] | None:
-    """The ``refs`` argument as a set of refdes.
-
-    ``[]`` and ``""`` keep today's answers (an empty set, and the empty string
-    as a refdes) — provisional until #142 rules what an empty filter value
-    means.
-    """
+    """Return explicit reference designators, or None for an empty filter."""
+    if refs == "":
+        return None
     items = str_list("refs", refs, message="refs must be a list of reference designators.")
-    return None if items is None else set(items)
+    return set(items) if items else None
 
 
 def parse_side(side: Any) -> str | None:
