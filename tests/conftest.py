@@ -193,10 +193,25 @@ def live_session() -> Session:
     return session
 
 
+@pytest.fixture
+def opened(live_session):
+    """The live session, but only with the selection fixture board open.
+
+    Used only by ``live_kicad`` tests; skips unless KiCad has
+    ``tests/fixtures/selection.kicad_pcb`` open in the PCB editor.
+    """
+    r = live_session.run_tool(lambda s: {"boards": s.call(lambda b: b.open_boards())})
+    names = [os.path.basename(b.path) for b in r.get("boards") or [] if b.path]
+    if os.path.basename(SELECTION_BOARD) not in names:
+        pytest.skip(f"live_kicad: open {SELECTION_BOARD} in KiCad (open boards: {names})")
+    return live_session
+
+
 # -- a fake PCB editor with a selection (#5) --------------------------------------
 
 SELECTION_BOARD = os.path.join(os.path.dirname(__file__), "fixtures", "selection.kicad_pcb")
 MM = 1_000_000
+LAY02_DETAIL_KEYS = ("value", "library_id", "orientation_deg", "locked", "attributes", "fields")
 
 
 def _box(x0: float, y0: float, x1: float, y1: float) -> dict[str, int]:
@@ -555,9 +570,36 @@ class EditorFake(FakeBackend):
             "outline_nm": self.index["outline_nm"],
         }
 
+    def selected_ids(self, ref: BoardRef, kinds: list[str] | None = None) -> list[str]:
+        self.calls.append("selected_ids")
+        by_id = self.items_by_id()
+        return [
+            i
+            for i in self.selected
+            if i and i in by_id and (not kinds or by_id[i]["kind"] in kinds)
+        ]
+
     def board_index(self, ref: BoardRef) -> dict[str, Any]:
         self.calls.append("board_index")
-        return self.index
+        return {
+            "footprints": [
+                {k: v for k, v in fp.items() if k not in LAY02_DETAIL_KEYS}
+                for fp in self.index["footprints"]
+            ],
+            "copper": self.index["copper"],
+            "nets": self.index["nets"],
+        }
+
+    def footprints(self, ref: BoardRef) -> dict[str, Any]:
+        self.calls.append("footprints")
+        fps = [
+            {
+                **{k: v for k, v in fp.items() if k not in ("pads", "bbox_nm")},
+                "pad_count": len(fp["pads"]),
+            }
+            for fp in self.index["footprints"]
+        ]
+        return {"footprints": fps, "outline_nm": self.index["outline_nm"]}
 
     def nets(self, ref: BoardRef, include_items: bool = False) -> dict[str, Any]:
         self.calls.append("nets")

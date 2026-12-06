@@ -93,6 +93,48 @@ def check_str(name: str, value: Any) -> str | None:
     return value
 
 
+def str_list(
+    name: str,
+    value: Any,
+    *,
+    message: str,
+    required: bool = False,
+    strip: bool = False,
+    **details: Any,
+) -> list[str] | None:
+    """A string-or-list argument as a list of strings: the shared core only.
+
+    ``None`` passes through as ``None`` (with ``required`` it is rejected
+    instead), a bare string becomes a one-element list, and anything but a
+    list or tuple of strings is ``invalid_argument(message, **details)`` —
+    each caller's own message and details, named for its own argument.
+
+    This coercer does **not** decide what an empty value means: an empty list
+    and an empty string pass through untouched for the caller's tail to answer
+    (``parse_refs`` keeps ``[]`` matching nothing, ``parse_kinds`` keeps ``[]``
+    meaning no filter; #142 rules the fleet-wide answer). ``strip`` is the one
+    opt-in tail: entries are stripped, and an entry that strips to empty is
+    rejected, as the ``REF``/``REF.PAD`` argument requires.
+    """
+    from .. import errors as E
+
+    if value is None:
+        if required:
+            raise E.invalid_argument(message, **details)
+        return None
+    items = [value] if isinstance(value, str) else value
+    if not isinstance(items, (list, tuple)):
+        raise E.invalid_argument(message, **details)
+    out: list[str] = []
+    for item in items:
+        if not isinstance(item, str) or (strip and not item.strip()):
+            raise E.invalid_argument(message, **details)
+        out.append(item.strip() if strip else item)
+    if required and not out:
+        raise E.invalid_argument(message, **details)
+    return out
+
+
 _KINDS = ("board", "schematic", "all")
 
 
@@ -131,6 +173,11 @@ def parse_documents(documents: Any) -> tuple[bool, bool]:
 def mm(nm: float) -> float:
     """Nanometres to millimetres, rounded to 1 nm."""
     return round(nm / NM_PER_MM, 6)
+
+
+def opt_mm(nm: float | None) -> float | None:
+    """Nanometres to millimetres, or None when the value is not reported."""
+    return None if nm is None else mm(nm)
 
 
 def frame_offset(outline_nm: dict[str, int] | None) -> dict[str, Any]:
@@ -227,6 +274,19 @@ def is_layer(name: str) -> bool:
     return name in FIXED_LAYERS or bool(_INNER_CU.fullmatch(name) or _USER_LAYER.fullmatch(name))
 
 
+def parse_layer(layer: Any) -> str | None:
+    """The ``layer`` filter as a canonical name, or None when it is absent."""
+    from .. import errors as E
+
+    name = check_str("layer", layer)
+    if name is not None and not is_layer(name):
+        raise E.invalid_argument(
+            f"Unknown layer {name!r}. Use a canonical name such as 'F.Cu', 'In1.Cu' or 'B.Cu'.",
+            layer=name,
+        )
+    return name
+
+
 # -- the box filter (spec C-1) -------------------------------------------------
 
 #: The two coordinate frames a ``box`` filter may name. C-1 gives neither a default.
@@ -264,6 +324,18 @@ def parse_box(box: Any) -> dict[str, Any] | None:
         "x1_mm": max(x0, x1),
         "y1_mm": max(y0, y1),
     }
+
+
+def require_box_frame(box: dict[str, Any] | None, outline_nm: dict[str, int] | None) -> None:
+    """Refuse a ``board``-frame ``box`` filter when the board has no outline (C-1)."""
+    from .. import errors as E
+
+    if box is not None and box["frame"] == "board" and outline_nm is None:
+        raise E.invalid_argument(
+            "box.frame 'board' needs board-level Edge.Cuts shapes, and this board has none. "
+            "Use frame 'file'.",
+            frame_offset=frame_offset(None),
+        )
 
 
 def point_in_box(

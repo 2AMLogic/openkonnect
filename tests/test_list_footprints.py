@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import copy
 
-from openkonnect.tools.list_footprints import list_footprints
+from openkonnect.tools.list_footprints import describe_footprint, list_footprints
 
 from .conftest import EditorFake, make_session, selection_board_index
 
@@ -91,6 +91,19 @@ def test_bare_string_ref_and_whitespace_are_still_explicit_filters():
     assert r["footprints"] == [] and r["refs_not_on_board"] == [" "]
 
 
+def test_refs_accepts_a_bare_string_and_a_tuple():
+    assert refs(run(EditorFake(), refs="R1")) == ["R1"]
+    assert refs(run(EditorFake(), refs=("R1", "R2"))) == ["R1", "R2"]
+
+
+def test_refs_type_errors_keep_message_and_details():
+    for bad in (5, [1], ["R1", 2]):
+        r = run(EditorFake(), refs=bad)
+        assert r["error"]["code"] == "invalid_argument", bad
+        assert r["error"]["message"] == "refs must be a list of reference designators."
+        assert r["error"]["details"] == {}
+
+
 def _two_sided():
     index = selection_board_index()
     fp = index["footprints"][1]  # R2 goes to the back
@@ -151,9 +164,13 @@ def test_board_frame_box_without_an_outline_is_refused():
 def test_selected_only_and_empty_selection():
     fake = EditorFake()
     assert run(fake, selected_only=True)["footprints"] == []
+    fake.calls.clear()
     fake.selected = [fake.id_of("R2"), fake.id_of("R3.1")]  # a pad is not a footprint
-    r = run(fake, selected_only=True)
+    r = run(fake, selected_only=True, refs=["R1", "R2", "R404"])
     assert refs(r) == ["R2"]
+    assert r["refs_not_on_board"] == ["R404"]
+    assert fake.calls.count("footprints") == fake.calls.count("selected_ids") == 1
+    assert "selection" not in fake.calls
 
 
 def test_filters_combine():
@@ -181,3 +198,18 @@ def test_footprint_without_value_is_listed():
     index["footprints"][0]["value"] = ""
     r = run(EditorFake(index))
     assert r["footprints"][0]["value"] == ""
+
+
+def test_reads_the_footprints_reader_not_the_board_index():
+    fake = EditorFake()
+    r = run(fake)
+    assert r["ok"] is True, r
+    assert r["footprints"][0]["value"] == "10k"
+    assert "footprints" in fake.calls
+    assert "board_index" not in fake.calls
+
+
+def test_pad_count_comes_from_the_reader_with_the_pads_list_as_fallback():
+    assert describe_footprint({"ref": "R1", "pad_count": 5}, None)["pad_count"] == 5
+    assert describe_footprint({"ref": "R1", "pads": [{}, {}]}, None)["pad_count"] == 2
+    assert describe_footprint({"ref": "R1"}, None)["pad_count"] == 0

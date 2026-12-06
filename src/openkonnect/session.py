@@ -12,22 +12,21 @@ single connection). It provides:
   ``kicad_busy`` retries and maps client exceptions onto C-3 codes;
 * :meth:`Session.run_tool`, which runs a whole tool body on a worker thread
   under a hard wall-clock bound (C-4) and wraps the result in the common
-  envelope (``ok``, ``error``, ``meta``);
-* :func:`board_dirty_state` and :func:`file_state`, the SES-01 dirty-state
-  tri-state and file fingerprints that the file-sync tools (#4) share.
+  envelope (``ok``, ``error``, ``meta``).
+
+The SES-01 dirty-state tri-state and file fingerprints that the file-sync
+tools (#4) share are in :mod:`openkonnect.board_state`, which takes a
+:class:`Session` to reach the editor. This module does not import it.
+
+The black-box host probes that :class:`Session` uses as its defaults (socket
+discovery, the KiCad process check and the saved API preference) are in
+:mod:`openkonnect.host_discovery`, which imports nothing from this module.
 """
 
 from __future__ import annotations
 
 import contextlib
-import glob
-import hashlib
-import json
 import os
-import platform
-import re
-import shutil
-import subprocess
 import threading
 import time
 from collections.abc import Callable
@@ -35,9 +34,16 @@ from dataclasses import dataclass, field
 from typing import Any, TypeVar
 
 from . import errors as E
-from . import kicad_text
-from .backend import BoardRef, IpcBackend, KipyBackend
+from .backend import IpcBackend, KipyBackend
 from .errors import ErrorCode, OpenKonnectError
+from .host_discovery import (
+    api_enabled_in_config,
+    choose_socket,
+    default_socket,
+    find_sockets,
+    kicad_process_running,
+    socket_pid,
+)
 
 T = TypeVar("T")
 
@@ -45,9 +51,6 @@ DEFAULT_TIMEOUT_S = 5.0
 DEFAULT_REQUEST_TIMEOUT_S = 2.0
 DEFAULT_BUSY_RETRIES = 3
 DEFAULT_BUSY_BACKOFF_S = 0.25
-
-#: Executable names of KiCad GUI processes that can host the API server.
-KICAD_PROCESS_NAMES = ("kicad", "pcbnew", "eeschema")
 
 
 def _env_float(name: str, default: float) -> float:
@@ -101,122 +104,6 @@ class SessionConfig:
             "request_timeout_s": self.request_timeout_s,
             "busy_retries_max": self.busy_retries,
         }
-
-
-# -- discovery helpers (black-box, no IPC) -----------------------------------
-
-
-def find_sockets(explicit: str | None = None) -> list[str] | None:
-    """Candidate KiCad API socket URLs, or None when they cannot be listed.
-
-    KiCad 10 listens on ``api.sock`` in its temp directory, and appends the
-    process ID (``api-<pid>.sock``) when that name is taken. On Windows the
-    socket cannot be checked for on the filesystem, so None is returned and
-    the caller has to try the default.
-    """
-    if explicit:
-        return [explicit]
-    env = os.environ.get("KICAD_API_SOCKET")
-    if env:
-        return [env]
-    if platform.system() == "Windows":
-        return None
-    found: list[str] = []
-    home = os.environ.get("HOME")
-    dirs = ["/tmp/kicad"]
-    if home:
-        dirs.insert(0, f"{home}/.var/app/org.kicad.KiCad/cache/tmp/kicad")
-    for d in dirs:
-        found.extend(sorted(glob.glob(os.path.join(d, "api*.sock"))))
-    return [f"ipc://{p}" for p in found]
-
-
-def default_socket() -> str:
-    if platform.system() == "Windows":
-        import tempfile
-
-        return f"ipc://{tempfile.gettempdir()}\\kicad\\api.sock"
-    return "ipc:///tmp/kicad/api.sock"
-
-
-def socket_pid(socket: str) -> int | None:
-    m = re.search(r"api-(\d+)\.sock$", socket)
-    return int(m.group(1)) if m else None
-
-
-def choose_socket(sockets: list[str]) -> str:
-    """Prefer the default ``api.sock``; otherwise the first one found."""
-    for s in sockets:
-        if s.endswith("/api.sock"):
-            return s
-    return sockets[0]
-
-
-def kicad_process_running() -> bool | None:
-    """True/False if a KiCad GUI process is (not) running; None if unknown."""
-    try:
-        if platform.system() == "Windows":
-            if not shutil.which("tasklist"):
-                return None
-            out = subprocess.run(
-                ["tasklist", "/FO", "CSV", "/NH"],
-                capture_output=True,
-                text=True,
-                timeout=2,
-            ).stdout.lower()
-            return any(f'"{n}.exe"' in out for n in KICAD_PROCESS_NAMES)
-        if not shutil.which("pgrep"):
-            return None
-        rc = subprocess.run(
-            ["pgrep", "-x", "|".join(KICAD_PROCESS_NAMES)],
-            capture_output=True,
-            timeout=2,
-        ).returncode
-    except (OSError, subprocess.SubprocessError):
-        return None
-    if rc == 0:
-        return True
-    if rc == 1:
-        return False
-    return None
-
-
-def _kicad_config_roots() -> list[str]:
-    env = os.environ.get("KICAD_CONFIG_HOME")
-    if env:
-        return [env]
-    system = platform.system()
-    home = os.path.expanduser("~")
-    if system == "Darwin":
-        return [os.path.join(home, "Library", "Preferences", "kicad")]
-    if system == "Windows":
-        appdata = os.environ.get("APPDATA")
-        return [os.path.join(appdata, "kicad")] if appdata else []
-    xdg = os.environ.get("XDG_CONFIG_HOME") or os.path.join(home, ".config")
-    return [
-        os.path.join(xdg, "kicad"),
-        os.path.join(home, ".var", "app", "org.kicad.KiCad", "config", "kicad"),
-    ]
-
-
-def api_enabled_in_config() -> bool | None:
-    """The saved state of KiCad 10's "Enable KiCad API" preference, if readable.
-
-    Observed black-box: KiCad 10 stores it as ``api.enable_server`` in
-    ``<config>/10.0/kicad_common.json``. It is a hint only: the running KiCad
-    may not have applied a change yet.
-    """
-    for root in _kicad_config_roots():
-        for vdir in sorted(glob.glob(os.path.join(root, "10.*")), reverse=True):
-            path = os.path.join(vdir, "kicad_common.json")
-            try:
-                with open(path, encoding="utf-8") as f:
-                    value = json.load(f).get("api", {}).get("enable_server")
-            except (OSError, ValueError, AttributeError):
-                continue
-            if isinstance(value, bool):
-                return value
-    return None
 
 
 # -- probe result -------------------------------------------------------------
@@ -384,20 +271,24 @@ class Session:
 
     # -- classification ----------------------------------------------------------
 
-    def probe(self) -> Probe:
+    def probe(self, *, include_config: bool = True) -> Probe:
         """Classify the connection. Not-running / disabled / unreachable are data.
 
+        With include_config=False, read the saved preference only to classify a failure.
         Raises only ``kicad_busy``, ``timeout`` and ``instance_changed``.
         """
         sockets = self._socket_finder(self.config.socket)
-        running = self._process_probe()
-        running_field: bool | str = "unknown" if running is None else running
-        cfg = self._config_probe()
+
+        def host_hints() -> tuple[bool | str, bool | None]:
+            running = self._process_probe()
+            need_config = include_config or (not sockets and running is True)
+            cfg = self._config_probe() if need_config else None
+            return "unknown" if running is None else running, cfg
 
         def down(reason: OpenKonnectError, socket: str | None = None) -> Probe:
             self.reset()
             return Probe(
-                kicad_running=running_field,
+                kicad_running=running,
                 ipc_reachable=False,
                 state=reason.code.value,
                 reason=reason,
@@ -407,6 +298,7 @@ class Session:
             )
 
         if sockets is not None and not sockets:
+            running, cfg = host_hints()
             if running is False:
                 return down(E.kicad_not_running(process_found=False, socket_found=False))
             if running is True:
@@ -443,11 +335,12 @@ class Session:
         except OpenKonnectError as err:
             if err.code is not ErrorCode.IPC_UNREACHABLE:
                 raise
+            running, cfg = host_hints()
             if running is False:
                 return down(E.kicad_not_running(process_found=False, stale_socket=socket), socket)
             if sockets is None and running is True and cfg is False:
                 return down(E.ipc_disabled(process_found=True, api_enabled_in_config=False))
-            err.details.setdefault("process_found", running_field)
+            err.details.setdefault("process_found", running)
             return down(err, socket)
 
         self._check_identity(backend)
@@ -457,12 +350,12 @@ class Session:
             state="reachable",
             socket=socket,
             sockets_found=len(sockets) if sockets is not None else 1,
-            api_enabled_in_config=cfg,
+            api_enabled_in_config=self._config_probe() if include_config else None,
         )
 
     def require_reachable(self) -> Probe:
         """SES-07: fail fast with a connection code unless KiCad answers."""
-        p = self.probe()
+        p = self.probe(include_config=False)
         if not p.ipc_reachable:
             assert p.reason is not None
             raise p.reason
@@ -517,238 +410,3 @@ class Session:
         if "error" in box:
             return {"ok": False, "error": box["error"].to_dict(), "meta": envelope_meta}
         return {"ok": True, **box["data"], "meta": envelope_meta}
-
-
-# -- dirty state and file fingerprints (SES-01 tri-state, #4) ----------------------
-
-#: ``dirty_basis`` values. ``kicad_flag`` is KiCad 11's "modified since last
-#: save" query, which kicad-python 0.8 / KiCad 10 do not offer, so this module
-#: never produces it.
-BASIS_KICAD_FLAG = "kicad_flag"
-BASIS_CONTENT = "content_comparison"
-BASIS_NONE = "none"
-
-
-def sha256_bytes(data: bytes) -> str:
-    return hashlib.sha256(data).hexdigest()
-
-
-def text_sha256(text: str) -> str:
-    return sha256_bytes(text.encode("utf-8"))
-
-
-def file_state(path: str) -> dict[str, Any]:
-    """What is on disk at ``path``: existence, SHA-256, size and mtime."""
-    try:
-        with open(path, "rb") as f:
-            data = f.read()
-        st = os.stat(path)
-    except FileNotFoundError:
-        return {"exists": False, "sha256": None, "size": None, "mtime_ns": None}
-    return {
-        "exists": True,
-        "sha256": sha256_bytes(data),
-        "size": st.st_size,
-        "mtime_ns": st.st_mtime_ns,
-    }
-
-
-def read_bytes(path: str) -> bytes | None:
-    try:
-        with open(path, "rb") as f:
-            return f.read()
-    except FileNotFoundError:
-        return None
-
-
-@dataclass
-class DirtyState:
-    """SES-01 dirty state for one document: ``True``, ``False`` or ``"unknown"``."""
-
-    dirty: bool | str
-    basis: str
-    note: str
-    #: SHA-256 of the editor's native-format text when it could be read.
-    editor_sha256: str | None = None
-    #: How a ``False`` was proven: ``"bytes"`` or ``"canonical"`` (issue #37).
-    match_basis: str | None = None
-    #: SHA-256 of the exact file bytes a ``False`` was proven against. A caller
-    #: that reports or checks a file hash read separately must bind the two with
-    #: :func:`bind_to_file`.
-    file_sha256: str | None = None
-
-    @property
-    def must_protect(self) -> bool:
-        """``unknown`` counts as dirty for every tool that protects unsaved work."""
-        return self.dirty is not False
-
-    def record(self) -> dict[str, Any]:
-        rec: dict[str, Any] = {
-            "dirty": self.dirty,
-            "dirty_basis": self.basis,
-            "dirty_note": self.note,
-        }
-        if self.match_basis is not None:
-            rec["match_basis"] = self.match_basis
-        return rec
-
-
-def read_board_text(session: Session, ref: BoardRef) -> str | None:
-    """The editor's board as native-format text, or None if KiCad will not serve it.
-
-    Connection-class errors (busy, timeout, instance change, unreachable)
-    propagate; only "KiCad rejected / does not implement this request" is
-    turned into None.
-    """
-    try:
-        return session.call(lambda b: b.board_text(ref))
-    except OpenKonnectError as err:
-        if err.code in (ErrorCode.UNSUPPORTED_ON_THIS_KICAD, ErrorCode.INTERNAL):
-            return None
-        raise
-
-
-def read_kicad_version(session: Session) -> str | None:
-    """KiCad's version string, or None if KiCad will not say.
-
-    Connection-class errors propagate, as in :func:`read_board_text`.
-    """
-    try:
-        return session.call(lambda b: b.kicad_version())
-    except OpenKonnectError as err:
-        if err.code in (ErrorCode.UNSUPPORTED_ON_THIS_KICAD, ErrorCode.INTERNAL):
-            return None
-        raise
-
-
-def editor_match(session: Session, text: str, on_disk: bytes | None) -> str | None:
-    """How the editor text equals the file, both read fresh by the caller, or None.
-
-    ``"bytes"`` if byte-identical. Otherwise ``"canonical"`` if the running
-    KiCad is on the measured allow-list
-    (:data:`openkonnect.kicad_text.CANONICAL_MATCH_VERSIONS`) and
-    :func:`openkonnect.kicad_text.same_document` holds. Otherwise None: not
-    shown equal. Only fresh content reaches this function; it never sees a
-    caller-supplied hash (issue #15, #37).
-    """
-    if on_disk is None:
-        return None
-    if on_disk == text.encode("utf-8"):
-        return kicad_text.MATCH_BYTES
-    if kicad_text.canonical_comparison_applies(
-        read_kicad_version(session)
-    ) and kicad_text.same_document(text, on_disk):
-        return kicad_text.MATCH_CANONICAL
-    return None
-
-
-def bind_to_file(ds: DirtyState, file_sha256: str | None) -> DirtyState:
-    """``ds``, unless it is clean against file bytes other than ``file_sha256``.
-
-    :func:`board_dirty_state` reads the file itself. A caller that read the file
-    separately (to report its hash, or to check it against an expected hash)
-    gets a ``False`` only if the match was proven on bytes with that same hash.
-    If the file was written between the two reads, the match does not hold for
-    the bytes the caller reports, so the state becomes ``unknown`` (issue #37).
-    """
-    if ds.dirty is not False or (file_sha256 is not None and ds.file_sha256 == file_sha256):
-        return ds
-    return DirtyState(
-        "unknown",
-        BASIS_CONTENT,
-        "The file on disk changed while openkonnect compared it with the editor, so the "
-        "match does not hold for the file it reports. It counts as dirty.",
-        ds.editor_sha256,
-    )
-
-
-def board_dirty_state(
-    session: Session,
-    ref: BoardRef,
-    *,
-    editor_baseline_sha256: str | None = None,
-) -> DirtyState:
-    """Decide dirty state for an open board from documented signals only.
-
-    KiCad 10 has no "modified since last save" query. The documented signal
-    used instead is the editor's own native-format text (``SaveDocumentToString``),
-    read fresh by this call, compared with the file on disk, also read fresh by
-    this call:
-
-    * The board is clean (``False``) only when the fresh editor text equals
-      the fresh file: byte-identical, or, on a KiCad version where the
-      serializer difference was measured (10.0.7), equal by the strict token
-      comparison of :mod:`openkonnect.kicad_text` (``match_basis``
-      ``"canonical"``). Then nothing in the editor is missing from the file.
-      This is the only way to reach ``False``.
-    * Otherwise, with ``editor_baseline_sha256`` (a caller-supplied hash of the
-      editor text, e.g. ``editor_sha256`` from a save), an editor text that
-      differs from it is dirty (``True``): someone edited the board in KiCad
-      since. An editor text equal to it is ``unknown``: a caller-supplied hash
-      cannot show the editor holds nothing the file lacks (for example after a
-      save from KiCad followed by an edit and an undo). Issue #15.
-    * Without a baseline, any difference is ``unknown``: it may be unsaved work,
-      or only a formatting difference between KiCad's serializer and whatever
-      wrote the file.
-    * If the text cannot be read, the state is ``unknown`` with basis ``none``.
-
-    A caller-supplied hash can only move the result toward ``True`` or
-    ``unknown``, never to ``False``. ``False`` is never guessed.
-    """
-    text = read_board_text(session, ref)
-    if text is None:
-        return DirtyState(
-            "unknown",
-            BASIS_NONE,
-            "KiCad did not serve the board as text, and KiCad 10 has no dirty-state query.",
-        )
-    h = text_sha256(text)
-    on_disk = read_bytes(ref.path)
-    match = editor_match(session, text, on_disk)
-    if match == kicad_text.MATCH_BYTES:
-        return DirtyState(
-            False,
-            BASIS_CONTENT,
-            "The editor content is byte-identical to the saved file.",
-            h,
-            match,
-            sha256_bytes(on_disk),
-        )
-    if match == kicad_text.MATCH_CANONICAL:
-        return DirtyState(
-            False,
-            BASIS_CONTENT,
-            "The editor content equals the saved file token for token. Only whitespace "
-            "between tokens and the version/generator lines inside each footprint differ, "
-            "which is how this KiCad version's save differs from its editor text.",
-            h,
-            match,
-            sha256_bytes(on_disk),
-        )
-    if editor_baseline_sha256 is not None and h != editor_baseline_sha256:
-        return DirtyState(
-            True,
-            BASIS_CONTENT,
-            "The editor content changed since the recorded baseline (editor_sha256): "
-            "someone edited the board in KiCad.",
-            h,
-        )
-    if on_disk is None:
-        return DirtyState("unknown", BASIS_NONE, "The board has no file on disk.", h)
-    if editor_baseline_sha256 is not None:
-        return DirtyState(
-            "unknown",
-            BASIS_CONTENT,
-            "The editor content equals the recorded baseline (editor_sha256) but differs "
-            "from the file on disk. A recorded hash cannot prove the editor holds nothing "
-            "the file lacks (the file may have been saved from KiCad since, then the edit "
-            "undone), so it counts as dirty.",
-            h,
-        )
-    return DirtyState(
-        "unknown",
-        BASIS_NONE,
-        "The editor content differs from the saved file. KiCad 10 cannot say whether that "
-        "is unsaved work or only formatting, so it counts as dirty.",
-        h,
-    )

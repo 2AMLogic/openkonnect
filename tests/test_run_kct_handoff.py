@@ -10,21 +10,22 @@ from pathlib import Path
 import pytest
 
 from openkonnect.errors import OpenKonnectError
-from openkonnect.tools.run_kct_handoff import (
-    CommandResult,
-    default_runner,
-    run_kct_handoff,
-    validate_command,
-)
+from openkonnect.kct import CommandResult, default_runner, validate_command
+from openkonnect.tools.run_kct_handoff import run_kct_handoff
 
 from .conftest import make_session
-from .test_save_before_external_write import (
+from .file_sync_fakes import (
     CODES,
     EDITED_TEXT,
     FILE_TEXT,
+    KICAD_EDITED,
+    KICAD_EDITOR,
+    KicadSaveFake,
     SyncFake,
     board_on_disk,
     connection_cases,
+    file_written_after_first_read,
+    kicad_save_form,
 )
 
 KCT_TEXT = '(kicad_pcb (version 20241229) (generator "kct") (routed yes))\n'
@@ -554,8 +555,6 @@ def test_default_runner_captures_output():
 
 
 def kicad_board(tmp_path, **kw):
-    from .test_save_before_external_write import KICAD_EDITOR, KicadSaveFake
-
     ref = board_on_disk(tmp_path)  # written by another tool: needs allow_save
     return ref, KicadSaveFake(ref, KICAD_EDITOR, **kw)
 
@@ -575,8 +574,6 @@ def test_canonical_save_takes_the_snapshot_and_reloads_without_discard(tmp_path)
 
 
 def test_canonical_save_then_user_edit_during_command_is_document_dirty(tmp_path):
-    from .test_save_before_external_write import KICAD_EDITED
-
     ref, fake = kicad_board(tmp_path)
 
     def user_edits():
@@ -606,13 +603,6 @@ def test_file_written_during_step_2_check_takes_no_snapshot(tmp_path, monkeypatc
     # the clean state is not bound to the reported sha256: step 2 refuses and
     # nothing runs (Judge on PR #48, item 2).
     from openkonnect.tools import save_before_external_write as save_mod
-
-    from .test_save_before_external_write import (
-        KICAD_EDITOR,
-        KicadSaveFake,
-        file_written_after_first_read,
-        kicad_save_form,
-    )
 
     ref = board_on_disk(tmp_path, kicad_save_form(KICAD_EDITOR))
     fake = KicadSaveFake(ref, KICAD_EDITOR)

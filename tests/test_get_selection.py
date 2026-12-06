@@ -2,13 +2,18 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
+import pytest
 from google.protobuf.any_pb2 import Any as AnyProto
+from kipy.board_types import FootprintInstance, Pad
 from kipy.proto.board import board_types_pb2
 from kipy.proto.common.commands import editor_commands_pb2 as ed
 from kipy.proto.common.types import base_types_pb2
 
-from openkonnect.backend import _boxes, _describe, _kind_of, _read_selection
-from openkonnect.tools.get_selection import get_selection
+from openkonnect.backend import SELECTION_KINDS, BoardRef, KipyBackend
+from openkonnect.backend_readers import _boxes, _describe, _kind_of, _read_selection
+from openkonnect.tools.get_selection import describe_selection, get_selection
 
 from .conftest import EditorFake, FakeBackend, make_session
 
@@ -99,6 +104,27 @@ def test_kind_filter_is_passed_through_and_validated():
     assert bad["error"]["details"]["unknown"] == ["teapot"]
 
 
+def test_empty_kinds_list_is_no_filter():
+    # Characterization, provisional until #142 rules what an empty filter value
+    # means: kinds=[] is the same as omitting the argument, unlike refs=[] in
+    # list_footprints.
+    fake = EditorFake()
+    fake.selected = [fake.id_of("R1"), "trk-1"]
+    r = run(fake, kinds=[])
+    assert r["ok"] is True
+    assert "kinds" not in r
+    assert r["footprints"] == ["R1"]
+    assert [o["kind"] for o in r["other"]] == ["track"]
+
+
+def test_kinds_type_errors_keep_message_and_details():
+    for bad in (5, [1], ["footprint", 2]):
+        r = run(EditorFake(), kinds=bad)
+        assert r["error"]["code"] == "invalid_argument", bad
+        assert r["error"]["message"] == "kinds must be a list of item kinds."
+        assert r["error"]["details"] == {"allowed": list(SELECTION_KINDS)}
+
+
 def test_no_board_open_is_no_document():
     r = run(EditorFake(open_boards=[[]]))
     assert r["ok"] is False
@@ -178,12 +204,345 @@ def test_boxes_keep_the_item_to_box_pairing():
 
 
 def test_kipy_backend_maps_every_selection_kind():
-    from openkonnect.backend import SELECTION_KINDS, _kind_types
+    from openkonnect.backend import SELECTION_KINDS
+    from openkonnect.backend_readers import _kind_types
 
     assert set(_kind_types()) == set(SELECTION_KINDS)
 
 
-def test_describe_footprint_carries_the_lay02_details():
+class Board:
+    """The kipy ``Board`` calls the selection and index paths make, over real messages."""
+
+    def __init__(self, footprints=(), pads=()) -> None:
+        self.footprints = list(footprints)
+        self.pads = list(pads)
+
+    def get_footprints(self):
+        return list(self.footprints)
+
+    def get_pads(self):
+        return list(self.pads)
+
+    def get_tracks(self):
+        return []
+
+    def get_vias(self):
+        return []
+
+    def get_zones(self):
+        return []
+
+    def get_nets(self):
+        return []
+
+    def get_items(self, types):
+        return []
+
+
+def _backend(board, replies):
+    """A ``KipyBackend`` over ``board`` whose client answers from ``replies``; no socket."""
+    backend = KipyBackend.__new__(KipyBackend)
+    backend._kicad = SimpleNamespace(_client=ProtoClient(replies))
+    backend._board = lambda ref: board
+    return backend
+
+
+def _footprint(ref, fp_id, pads):
+    """A ``FootprintInstance`` at (110, 60) mm whose definition pads are (id, number, net)."""
+    msg = board_types_pb2.FootprintInstance()
+    msg.id.value = fp_id
+    msg.reference_field.text.text.text = ref
+    msg.layer = board_types_pb2.BoardLayer.BL_F_Cu
+    msg.position.x_nm, msg.position.y_nm = 110_000_000, 60_000_000
+    for pad_id, number, net in pads:
+        pad = board_types_pb2.Pad()
+        pad.id.value = pad_id
+        pad.number = number
+        pad.net.name = net
+        msg.definition.items.add().Pack(pad)
+    return FootprintInstance(msg)
+
+
+def _pad(pad_id, number, net, x_nm, y_nm):
+    """A live board pad, as ``Board.get_pads`` returns it."""
+    msg = board_types_pb2.Pad()
+    msg.id.value = pad_id
+    msg.number = number
+    msg.net.name = net
+    msg.position.x_nm, msg.position.y_nm = x_nm, y_nm
+    return Pad(msg)
+
+
+def _boxes_reply(boxes):
+    """A GetBoundingBox reply pairing each item KIID with its (x, y, width, height) in nm."""
+    resp = ed.GetBoundingBoxResponse()
+    for kiid, (x, y, w, h) in boxes.items():
+        resp.items.add(value=kiid)
+        box = resp.boxes.add()
+        box.position.x_nm, box.position.y_nm = x, y
+        box.size.x_nm, box.size.y_nm = w, h
+    return resp
+
+
+def _board_ref():
+    return BoardRef(None, "board.kicad_pcb", handle=base_types_pb2.DocumentSpecifier())
+
+
+@pytest.mark.parametrize(
+    ("kinds", "expected"),
+    [(["footprint"], ["fp-r1"]), (None, ["fp-r1", "pad-1"]), ([], ["fp-r1", "pad-1"])],
+)
+def test_selected_ids_reads_only_get_selection(monkeypatch, kinds, expected):
+    from kipy.proto.common.types import KiCadObjectType
+
+    fp = _footprint("R1", "fp-r1", ())
+    pad = _pad("pad-1", "1", "GND", 0, 0)
+    reply = ed.SelectionResponse(
+        items=[_packed(fp.proto), _packed(pad.proto), _packed(board_types_pb2.FootprintInstance())]
+    )
+    backend = _backend(None, {ed.SelectionResponse: reply})
+
+    def forbid_definition(fp):
+        raise AssertionError("reading selected IDs accessed the footprint definition")
+
+    monkeypatch.setattr(FootprintInstance, "definition", property(forbid_definition))
+    ref = _board_ref()
+    assert backend.selected_ids(ref, kinds) == expected
+    [request] = backend._kicad._client.sent
+    assert isinstance(request, ed.GetSelection)
+    assert request.header.document == ref.handle
+    assert list(request.types) == ([KiCadObjectType.KOT_PCB_FOOTPRINT] if kinds else [])
+
+
+def test_selected_footprint_reports_the_pad_nets_kipy_sent_with_it():
+    r1 = _footprint("R1", "fp-r1", (("pad-r1-1", "1", "DEF-1"), ("pad-r1-2", "2", "DEF-2")))
+    live = _pad("pad-r1-1", "1", "LIVE-1", 109_000_000, 60_000_000)
+    replies = {
+        ed.SelectionResponse: ed.SelectionResponse(items=[_packed(r1.proto), _packed(live.proto)]),
+        ed.GetBoundingBoxResponse: _boxes_reply(
+            {
+                "fp-r1": (108_500_000, 59_400_000, 3_000_000, 1_200_000),
+                "pad-r1-1": (108_500_000, 59_400_000, 1_000_000, 1_200_000),
+            }
+        ),
+    }
+    backend = _backend(Board([r1], [live]), replies)
+
+    data = backend.selection(_board_ref())
+
+    [fp] = [i for i in data["items"] if i["kind"] == "footprint"]
+    assert fp["pads"] == [
+        {"id": "pad-r1-1", "number": "1", "net": "DEF-1"},
+        {"id": "pad-r1-2", "number": "2", "net": "DEF-2"},
+    ]
+    r = describe_selection(data)
+    assert r["footprints"] == ["R1"]
+    assert r["pads"] == ["R1.1"]
+    assert r["nets"] == ["LIVE-1"]
+    assert r["nets_of_footprints"] == ["DEF-1", "DEF-2"]
+
+
+def test_selection_does_not_decode_the_lay02_details(monkeypatch):
+    from openkonnect import backend_readers as readers_mod
+
+    r1 = _footprint("R1", "fp-r1", (("pad-r1-1", "1", "DEF-1"), ("pad-r1-2", "2", "DEF-2")))
+    live = _pad("pad-r1-1", "1", "LIVE-1", 109_000_000, 60_000_000)
+    replies = {
+        ed.SelectionResponse: ed.SelectionResponse(items=[_packed(r1.proto), _packed(live.proto)]),
+        ed.GetBoundingBoxResponse: _boxes_reply(
+            {
+                "fp-r1": (108_500_000, 59_400_000, 3_000_000, 1_200_000),
+                "pad-r1-1": (108_500_000, 59_400_000, 1_000_000, 1_200_000),
+            }
+        ),
+    }
+    backend = _backend(Board([r1], [live]), replies)
+
+    def no_details(fp):
+        raise AssertionError("the selection path decoded the LAY-02 details")
+
+    monkeypatch.setattr(readers_mod, "_footprint_details", no_details)
+
+    data = backend.selection(_board_ref())
+
+    r = describe_selection(data)
+    assert r["footprints"] == ["R1"]
+    assert r["pads"] == ["R1.1"]
+    assert r["nets"] == ["LIVE-1"]
+    assert r["nets_of_footprints"] == ["DEF-1", "DEF-2"]
+    assert "geometry" not in r
+    g = describe_selection(data, include_geometry=True)
+    assert g["geometry"]["R1"] == {
+        "kind": "footprint",
+        "position_mm": {"frame": "file", "x_mm": 110.0, "y_mm": 60.0},
+        "bbox_mm": {
+            "frame": "file",
+            "x0_mm": 108.5,
+            "y0_mm": 59.4,
+            "x1_mm": 111.5,
+            "y1_mm": 60.6,
+            "width_mm": 3.0,
+            "height_mm": 1.2,
+        },
+        "layer": "F.Cu",
+    }
+    assert g["geometry"]["R1.1"] == {
+        "kind": "pad",
+        "position_mm": {"frame": "file", "x_mm": 109.0, "y_mm": 60.0},
+        "bbox_mm": {
+            "frame": "file",
+            "x0_mm": 108.5,
+            "y0_mm": 59.4,
+            "x1_mm": 109.5,
+            "y1_mm": 60.6,
+            "width_mm": 1.0,
+            "height_mm": 1.2,
+        },
+    }
+
+
+def test_index_pads_are_the_live_pads_and_no_definition_net_is_read(monkeypatch):
+    from openkonnect import backend_readers as readers_mod
+
+    r1 = _footprint("R1", "fp-r1", (("pad-r1-1", "1", "DEF-1"), ("pad-r1-2", "2", "DEF-2")))
+    r2 = _footprint("R2", "fp-r2", (("pad-r2-1", "1", "DEF-3"),))
+    live = [
+        _pad("pad-r1-1", "1", "LIVE-1", 109_000_000, 60_000_000),
+        _pad("pad-r1-2", "2", "LIVE-2", 111_000_000, 60_000_000),
+    ]
+    reply = _boxes_reply(
+        {
+            "fp-r1": (108_500_000, 59_400_000, 3_000_000, 1_200_000),
+            "pad-r1-1": (108_500_000, 59_400_000, 1_000_000, 1_200_000),
+            "pad-r1-2": (110_500_000, 59_400_000, 1_000_000, 1_200_000),
+        }
+    )
+    backend = _backend(Board([r1, r2], live), {ed.GetBoundingBoxResponse: reply})
+    nets_read = []
+    real_net_name = readers_mod._net_name
+
+    def spy(net):
+        nets_read.append(real_net_name(net))
+        return nets_read[-1]
+
+    monkeypatch.setattr(readers_mod, "_net_name", spy)
+
+    index = backend.board_index(_board_ref())
+
+    fps = {fp["ref"]: fp for fp in index["footprints"]}
+    assert list(fps) == ["R1", "R2"]
+    assert fps["R1"]["bbox_nm"] == {
+        "x0_nm": 108_500_000,
+        "y0_nm": 59_400_000,
+        "x1_nm": 111_500_000,
+        "y1_nm": 60_600_000,
+    }
+    assert fps["R1"]["pads"] == [
+        {
+            "id": "pad-r1-1",
+            "kind": "pad",
+            "net": "LIVE-1",
+            "layer": None,
+            "ref": "R1",
+            "pad": "1",
+            "position_nm": {"x": 109_000_000, "y": 60_000_000},
+            "bbox_nm": {
+                "x0_nm": 108_500_000,
+                "y0_nm": 59_400_000,
+                "x1_nm": 109_500_000,
+                "y1_nm": 60_600_000,
+            },
+        },
+        {
+            "id": "pad-r1-2",
+            "kind": "pad",
+            "net": "LIVE-2",
+            "layer": None,
+            "ref": "R1",
+            "pad": "2",
+            "position_nm": {"x": 111_000_000, "y": 60_000_000},
+            "bbox_nm": {
+                "x0_nm": 110_500_000,
+                "y0_nm": 59_400_000,
+                "x1_nm": 111_500_000,
+                "y1_nm": 60_600_000,
+            },
+        },
+    ]
+    assert fps["R2"]["pads"] == []
+    assert fps["R2"]["bbox_nm"] is None
+    assert nets_read == ["LIVE-1", "LIVE-2"]
+
+
+def test_board_index_decodes_neither_lay02_details_nor_the_outline(monkeypatch):
+    from openkonnect import backend_readers as readers_mod
+
+    r1 = _footprint("R1", "fp-r1", (("pad-r1-1", "1", "DEF-1"), ("pad-r1-2", "2", "DEF-2")))
+    backend = _backend(Board([r1]), {ed.GetBoundingBoxResponse: _boxes_reply({})})
+
+    def no_details(fp):
+        raise AssertionError("board_index decoded the LAY-02 details")
+
+    def no_outline(board):
+        raise AssertionError("board_index measured the Edge.Cuts outline")
+
+    monkeypatch.setattr(readers_mod, "_footprint_details", no_details)
+    monkeypatch.setattr(readers_mod, "_edge_outline", no_outline)
+
+    index = backend.board_index(_board_ref())
+
+    assert set(index) == {"footprints", "copper", "nets"}
+    [fp] = index["footprints"]
+    assert fp["ref"] == "R1"
+    assert "pads" in fp and "bbox_nm" in fp
+    lay02_keys = {"value", "library_id", "orientation_deg", "locked", "attributes", "fields"}
+    assert not lay02_keys & set(fp)
+
+
+def test_footprints_reader_makes_only_the_two_lay02_requests(monkeypatch):
+    from kipy.proto.common.types import KiCadObjectType
+
+    r1 = _footprint("R1", "fp-r1", (("pad-r1-1", "1", "DEF-1"), ("pad-r1-2", "2", "DEF-2")))
+    live = _pad("pad-r1-1", "1", "LIVE-1", 109_000_000, 60_000_000)
+    board = Board([r1], [live])
+    backend = _backend(board, {})
+
+    def forbidden(name):
+        def fail(*args):
+            raise AssertionError(f"the footprints reader called Board.{name}")
+
+        return fail
+
+    for name in ("get_pads", "get_tracks", "get_vias", "get_zones", "get_nets"):
+        monkeypatch.setattr(board, name, forbidden(name))
+    reads = []
+    real_get_footprints, real_get_items = board.get_footprints, board.get_items
+
+    def spy_footprints():
+        reads.append("get_footprints")
+        return real_get_footprints()
+
+    def spy_get_items(types):
+        reads.append(("get_items", list(types)))
+        return real_get_items(types)
+
+    monkeypatch.setattr(board, "get_footprints", spy_footprints)
+    monkeypatch.setattr(board, "get_items", spy_get_items)
+
+    data = backend.footprints(_board_ref())
+
+    assert reads == ["get_footprints", ("get_items", [KiCadObjectType.KOT_PCB_SHAPE])]
+    assert backend._kicad._client.sent == []
+    assert set(data) == {"footprints", "outline_nm"}
+    assert data["outline_nm"] is None
+    [fp] = data["footprints"]
+    assert fp["id"] == "fp-r1"
+    assert fp["ref"] == "R1"
+    assert fp["pad_count"] == 2
+    assert "pads" not in fp and "bbox_nm" not in fp
+
+
+def test_footprints_reader_carries_the_lay02_details():
     fp = board_types_pb2.FootprintInstance()
     fp.id.value = "fp-a"
     fp.reference_field.text.text.text = "U7"
@@ -197,9 +556,12 @@ def test_describe_footprint_carries_the_lay02_details():
     fp.attributes.mounting_style = board_types_pb2.FootprintMountingStyle.FMS_SMD
     extra = fp.definition.items.add()
     extra.Pack(board_types_pb2.Field(name="MPN", text=board_types_pb2.BoardText()))
-    from kipy.board_types import FootprintInstance
+    backend = _backend(Board([FootprintInstance(fp)]), {})
 
-    d = _describe(FootprintInstance(fp), "footprint", {})
+    [d] = backend.footprints(_board_ref())["footprints"]
+
+    assert d["id"] == "fp-a"
+    assert d["ref"] == "U7"
     assert d["value"] == "STM32"
     assert d["library_id"] == "Package_QFP:LQFP-48"
     assert d["orientation_deg"] == 90.0
@@ -209,3 +571,4 @@ def test_describe_footprint_carries_the_lay02_details():
     assert d["attributes"]["mounting"] == "smd"
     assert d["attributes"]["exclude_from_bom"] is False
     assert d["fields"] == {}
+    assert d["pad_count"] == 0

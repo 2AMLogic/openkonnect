@@ -19,12 +19,14 @@ from .common import (
     board_point_mm,
     check_str,
     frame_offset,
-    is_layer,
     mm,
+    opt_mm,
     parse_box,
+    parse_layer,
     point_in_box,
     point_mm,
     require_board,
+    require_box_frame,
 )
 
 DESCRIPTION = (
@@ -65,13 +67,13 @@ def describe_item(item: dict[str, Any], offset_nm: dict[str, int] | None) -> dic
         entry["width_mm"] = None
         entry["position_mm"] = point_mm(item.get("position_nm"))
         entry["position_board_mm"] = board_point_mm(item.get("position_nm"), offset_nm)
-        entry["diameter_mm"] = _opt_mm(item.get("diameter_nm"))
-        entry["drill_mm"] = _opt_mm(item.get("drill_nm"))
+        entry["diameter_mm"] = opt_mm(item.get("diameter_nm"))
+        entry["drill_mm"] = opt_mm(item.get("drill_nm"))
         entry["via_type"] = item.get("via_type")
         #: A via spans layers rather than running along one: it has no length (C-2).
         entry["length_mm"] = None
     else:
-        entry["width_mm"] = _opt_mm(item.get("width_nm"))
+        entry["width_mm"] = opt_mm(item.get("width_nm"))
         for name in ("start", "mid", "end"):
             point = item.get(f"{name}_nm")
             if name == "mid" and point is None:
@@ -81,13 +83,9 @@ def describe_item(item: dict[str, Any], offset_nm: dict[str, int] | None) -> dic
         entry["diameter_mm"] = None
         entry["drill_mm"] = None
         entry["via_type"] = None
-        entry["length_mm"] = _opt_mm(item.get("length_nm"))
+        entry["length_mm"] = opt_mm(item.get("length_nm"))
     entry["locked"] = item.get("locked")
     return entry
-
-
-def _opt_mm(nm: float | None) -> float | None:
-    return None if nm is None else mm(nm)
 
 
 def _on_layer(item: dict[str, Any], layer: str) -> bool:
@@ -149,23 +147,13 @@ def list_copper(
     locked_only: bool = False,
 ) -> dict[str, Any]:
     net = check_str("net", net)
-    layer = check_str("layer", layer)
-    if layer is not None and not is_layer(layer):
-        raise E.invalid_argument(
-            f"Unknown layer {layer!r}. Use a canonical name such as 'F.Cu', 'In1.Cu' or 'B.Cu'.",
-            layer=layer,
-        )
+    layer = parse_layer(layer)
     area = parse_box(box)
     if not isinstance(locked_only, bool):
         raise E.invalid_argument("locked_only must be true or false.", locked_only=locked_only)
     ref = require_board(session)
     data = session.call(lambda b: b.copper(ref))
-    if area is not None and area["frame"] == "board" and data.get("outline_nm") is None:
-        raise E.invalid_argument(
-            "box.frame 'board' needs board-level Edge.Cuts shapes, and this board has none. "
-            "Use frame 'file'.",
-            frame_offset=frame_offset(None),
-        )
+    require_box_frame(area, data.get("outline_nm"))
     result = describe_copper(data, net, layer, area, locked_only)
     result["board"] = {"path": ref.path}
     return result

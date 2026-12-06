@@ -3,6 +3,90 @@
 Chronological record of merged pull requests and closed issues, newest first.
 Maintained by the Loom Guide role; entries are appended automatically.
 
+### 2026-12-03
+
+- **PR #212**: perf(pads): filter footprints before building pad owners and skip get_pads on empty matches
+- **Issue #211** (closed): Skip discarded pad-owner traversal and get_pads IPC call in KipyBackend.pads
+
+### 2026-12-02
+
+- **PR #210**: perf(show_findings): use dict for selection IDs and drop second pass
+- **PR #208**: perf: read only selection IDs for footprint filtering
+- **Issue #209** (closed): Simplify selection bookkeeping in show_findings and preserve first-seen item order
+- **Issue #206** (closed): Skip discarded bounding-box, outline, and pad work in list_footprints(selected_only=True)
+- **PR #204**: test: move shared file-sync fakes into tests/file_sync_fakes.py
+- **Issue #203** (closed): Move shared file-sync fakes out of the save test module
+
+### 2026-12-01
+
+- **PR #200**: perf: split footprints reader out of board_index to cut IPC calls
+- **Issue #199** (closed): Split footprints reader out of board_index so list_footprints and show_findings skip discarded IPC calls
+- **PR #196**: refactor: collapse repeated MCP tool decorators into one factory
+- **Issue #169** (closed): Simplify repeated FastMCP tool decorators in build_server
+- **Issue #157** (closed): create-pr.sh exits 126 when the private defaults config exceeds the jq argument limit
+
+### 2026-11-30
+
+- **PR #193**: fix: return None, not False, when tasklist exits nonzero on Windows
+- **Issue #192** (closed): kicad_process_running ignores tasklist's exit status on Windows, so a failed probe reads as False
+- **PR #191**: test: cover the KiCad host discovery probes' behaviour
+- **Issue #189** (closed): No direct unit tests for the real KiCad host discovery probes
+- **PR #188**: refactor: move KiCad host discovery helpers to host_discovery
+- **PR #164**: perf(show_findings): skip the fingerprint and list scan for focus all
+- **Issue #186** (closed): Move black-box KiCad host discovery helpers out of session.py
+- **Issue #163** (closed): Skip unused focus bookkeeping in show_findings
+- **PR #185**: refactor: move pure locator resolution to resolve_findings
+- **PR #156**: test: set a new mtime on byte-identical fake board saves
+- **Issue #184** (closed): Move pure finding-locator resolution out of show_findings.py
+- **Issue #155** (closed): Make mock save tests reliable when consecutive writes share a timestamp
+
+### 2026-11-28
+
+- **PR #183**: refactor: share layer, box-frame and unit helpers in tools/common
+- **PR #181**: perf: decode footprint LAY-02 details only for the board index
+- **PR #178**: refactor: move kipy item decoders and board readers to backend_readers
+- **Issue #182** (closed): Consolidate three duplicated C-1 filter and unit helpers into tools/common.py
+- **Issue #180** (closed): Decode footprint fields only when building the board index
+- **Issue #177** (closed): Move kipy item decoders and board readers out of backend.py
+
+### 2026-11-27
+
+- **PR #176**: test: cache kct stdout per argv in test_show_findings
+- **Issue #175** (closed): Avoid running kct check three times on the same fixture in tests/test_show_findings.py
+- **PR #173**: perf: defer KiCad process and configuration probes
+- **Issue #172** (closed): Skip unused process and config probes in Session.probe when KiCad answers
+
+### 2026-11-26
+
+- **PR #170**: test: enumerate only the hash args sync_from_disk takes
+- **PR #166**: refactor: move kct runner and command guards to kct module
+- **PR #161**: perf: build the definition-pad list only in the selection path
+- **Issue #168** (closed): Skip 400 redundant calls in the sync_from_disk hash regression test
+- **Issue #165** (closed): Move kct discovery, runner and command validation out of run_kct_handoff.py
+- **Issue #158** (closed): Avoid building the footprint pad list discarded by the board index
+- **PR #154**: refactor: move dirty-state and fingerprint helpers to board_state
+- **Issue #153** (closed): Move board dirty-state and fingerprint helpers out of session.py
+
+### 2026-11-24
+
+- **PR #149**: docs: repoint P-R1..P-R5 provenance URLs and README clone URL at 2AMLogic owner
+- **PR #143**: refactor: fold the string-or-list validator core into common.str_list
+- **PR #141**: refactor: share one smallest-item selection path for point and bbox locators
+- **PR #139**: test: share the selection-board opened fixture from tests/conftest.py
+- **PR #135**: docs: re-stamp kct route write-target claims with kicad-tools 0.29.0 runs
+- **Issue #148** (closed): spec/capabilities.md: P-R1..P-R5 provenance URLs point at a different repo
+- **Issue #140** (closed): Share the smallest-item selection rule for points and bounding boxes in show_findings
+- **Issue #138** (closed): Share the selection-board fixture across six live test modules
+- **Issue #113** (closed): Re-derive the kicad-tools 0.24 black-box `kct route` claims against the locked 0.29
+- **Issue #91** (closed): list_footprints(refs=[]) silently returns zero footprints: five string-list validators, three empty-value rules
+
+### 2026-11-23
+
+- **PR #147**: test: fail in CI when the kicad-tools install kind is undeterminable
+- **PR #145**: test: split kct board-origin pin into locked and upstream canary tests
+- **Issue #146** (closed): Guard against the kct board-origin canary silently skipping both tests
+- **Issue #136** (closed): kicad-tools-main canary red: test_kct_board_origin_ignores_footprint_edge_cuts_graphics (upstream now counts footprint Edge.Cuts)
+
 ### 2026-11-19
 
 - **PR #133**: chore: run Squad installer pass to v0.19.41 (wait alias, opencode adapter, metadata)

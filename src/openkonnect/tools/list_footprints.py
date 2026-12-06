@@ -13,7 +13,16 @@ from typing import Any
 
 from .. import errors as E
 from ..session import Session
-from .common import board_point_mm, frame_offset, parse_box, point_in_box, point_mm, require_board
+from .common import (
+    board_point_mm,
+    frame_offset,
+    parse_box,
+    point_in_box,
+    point_mm,
+    require_board,
+    require_box_frame,
+    str_list,
+)
 
 DESCRIPTION = (
     "List the footprints on the open board, live (unsaved changes included): refdes, "
@@ -42,14 +51,11 @@ def side_of(layer: str | None) -> str | None:
 
 
 def parse_refs(refs: Any) -> set[str] | None:
-    # An empty value is "no reference filter", before a bare string becomes a list.
-    if refs is None or refs == "" or (isinstance(refs, (list, tuple)) and not refs):
+    """Return explicit reference designators, or None for an empty filter."""
+    if refs == "":
         return None
-    if isinstance(refs, str):
-        refs = [refs]
-    if not isinstance(refs, (list, tuple)) or not all(isinstance(r, str) for r in refs):
-        raise E.invalid_argument("refs must be a list of reference designators.")
-    return set(refs)
+    items = str_list("refs", refs, message="refs must be a list of reference designators.")
+    return set(items) if items else None
 
 
 def parse_side(side: Any) -> str | None:
@@ -61,7 +67,7 @@ def parse_side(side: Any) -> str | None:
 
 
 def describe_footprint(fp: dict[str, Any], offset_nm: dict[str, int] | None) -> dict[str, Any]:
-    """One footprint of the board index as a LAY-02 entry (no IPC)."""
+    """One footprint of the backend's ``footprints`` reader as a LAY-02 entry (no IPC)."""
     pos = point_mm(fp.get("position_nm"))
     entry: dict[str, Any] = {
         "ref": fp["ref"],
@@ -77,7 +83,7 @@ def describe_footprint(fp: dict[str, Any], offset_nm: dict[str, int] | None) -> 
     entry["locked"] = fp.get("locked")
     entry["attributes"] = fp.get("attributes")
     entry["fields"] = fp.get("fields")
-    entry["pad_count"] = len(fp.get("pads", []))
+    entry["pad_count"] = fp["pad_count"] if "pad_count" in fp else len(fp.get("pads", []))
     return entry
 
 
@@ -96,21 +102,15 @@ def list_footprints(
     want_side = parse_side(side)
     area = parse_box(box)
     board = require_board(session)
-    index = session.call(lambda b: b.board_index(board))
-    offset = index.get("outline_nm")
-    if area and area["frame"] == "board" and offset is None:
-        raise E.invalid_argument(
-            "box.frame 'board' needs board-level Edge.Cuts shapes, and this board has none. "
-            "Use frame 'file'.",
-            frame_offset=frame_offset(None),
-        )
+    data = session.call(lambda b: b.footprints(board))
+    offset = data.get("outline_nm")
+    require_box_frame(area, offset)
     selected_ids: set[str] | None = None
     if selected_only:
-        sel = session.call(lambda b: b.selection(board, ["footprint"]))
-        selected_ids = {i["id"] for i in sel["items"] if i.get("kind") == "footprint"}
+        selected_ids = set(session.call(lambda b: b.selected_ids(board, ["footprint"])))
 
     kept = []
-    for fp in index["footprints"]:
+    for fp in data["footprints"]:
         if wanted is not None and fp["ref"] not in wanted:
             continue
         if want_side and side_of(fp.get("layer")) != want_side:
@@ -136,6 +136,6 @@ def list_footprints(
         "board": {"path": board.path},
     }
     if wanted is not None:
-        have = {f["ref"] for f in index["footprints"]}
+        have = {f["ref"] for f in data["footprints"]}
         result["refs_not_on_board"] = sorted(wanted - have)
     return result

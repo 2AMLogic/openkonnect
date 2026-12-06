@@ -8,28 +8,31 @@ dict is copied into this file except the deliberately malformed ones.
 
 from __future__ import annotations
 
+import functools
 import json
 import re
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 from kicad_tools.findings import SCHEMA_VERSION, Finding
 from kicad_tools.validate.violations import DRCViolation as LegacyViolation
 
-from openkonnect.session import file_state
+from openkonnect.board_state import file_state
+from openkonnect.kct import find_kct
 from openkonnect.tools import findings as F
+from openkonnect.tools import show_findings as show_findings_mod
 from openkonnect.tools.get_selection import get_selection
-from openkonnect.tools.run_kct_handoff import find_kct
-from openkonnect.tools.show_findings import (
+from openkonnect.tools.resolve_findings import (
     _POINT_MESSAGES,
     BBOX_EMPTY_MESSAGE,
     NO_POINT_BBOX_EMPTY_NOTE,
     NO_POINT_BBOX_NOTE,
     NO_POINT_NAMES_BBOX_NOTE,
     NO_POINT_NOTE,
-    show_findings,
 )
+from openkonnect.tools.show_findings import _focus_indices, show_findings
 
 from .conftest import (
     SELECTION_BOARD,
@@ -51,6 +54,13 @@ def selected(fake):
 
 
 def kct_json(*argv: str) -> dict:
+    # kct is read-only on the fixture, so run each distinct command once per
+    # session; parse afresh so tests that mutate the payload stay isolated.
+    return json.loads(_kct_stdout(*argv))
+
+
+@functools.cache
+def _kct_stdout(*argv: str) -> str:
     kct = find_kct()
     if kct is None:
         pytest.skip("kct (kicad-tools) not found")
@@ -62,12 +72,13 @@ def kct_json(*argv: str) -> dict:
             f"stderr tail: {err_tail!r}"
         )
     try:
-        return json.loads(p.stdout)
+        json.loads(p.stdout)
     except ValueError as e:
         raise AssertionError(
             f"`kct {' '.join(argv)}` stdout is not JSON (rc={p.returncode}): {e}; "
             f"stderr tail: {err_tail!r}"
         ) from None
+    return p.stdout
 
 
 def courtyard(ref: str, x: float, y: float) -> Finding:
@@ -590,6 +601,70 @@ def test_bbox_is_preferred_over_point_when_no_name_resolves():
     assert box["used_for"] == "resolve"
 
 
+def test_bbox_miss_still_lets_the_point_resolve():
+    # The region is checked ahead of the point, but an empty region must not
+    # consume the attempt: the point still resolves the finding.
+    f = Finding(
+        rule_id="x",
+        severity="error",
+        message="",
+        point=[129.0, 65.0],
+        bbox=[101.0, 51.0, 102.0, 52.0],  # over bare board, overlaps nothing
+    )
+    r = show(EditorFake(), [f])
+    assert r["ok"] is True, r
+    [f] = r["findings"]
+    assert f["status"] == "partial"
+    assert f["resolved"]["pads"] == ["R3.1"]
+    assert f["unresolved"][0]["reason"] == "empty_area"
+    assert f["unresolved"][0]["message"] == BBOX_EMPTY_MESSAGE
+    box, point = f["points"]  # the bbox is processed (and reported) first
+    assert box["used_for"] == "resolve" and box["reason"] == "empty_area"
+    assert point["used_for"] == "resolve" and point["resolved_to"] == 1
+
+
+def test_point_tie_selects_every_equal_area_item():
+    # Two same-area tracks crossing at one bare spot: the selection rule must
+    # take both tied items, not one of them.
+    mm = 1_000_000
+    index = selection_board_index()
+    index["copper"] += [
+        {
+            "id": "tie-a",
+            "kind": "track",
+            "net": "TIE",
+            "layer": "F.Cu",
+            "bbox_nm": {  # 0.25 x 1.25 mm, through (105, 70)
+                "x0_nm": round(104.875 * mm),
+                "y0_nm": round(69.375 * mm),
+                "x1_nm": round(105.125 * mm),
+                "y1_nm": round(70.625 * mm),
+            },
+        },
+        {
+            "id": "tie-b",
+            "kind": "track",
+            "net": "TIE",
+            "layer": "F.Cu",
+            "bbox_nm": {  # 1.25 x 0.25 mm, the same area as tie-a
+                "x0_nm": round(104.375 * mm),
+                "y0_nm": round(69.875 * mm),
+                "x1_nm": round(105.625 * mm),
+                "y1_nm": round(70.125 * mm),
+            },
+        },
+    ]
+    f = Finding(rule_id="x", severity="error", message="", point=[105.0, 70.0])
+    r = show(EditorFake(index), [f])
+    assert r["ok"] is True, r
+    [f] = r["findings"]
+    assert f["status"] == "resolved"
+    assert f["resolved"]["nets"] == ["TIE"]
+    assert f["resolved"]["item_count"] == 2
+    [p] = f["points"]
+    assert p["used_for"] == "resolve" and p["resolved_to"] == 2
+
+
 def test_bbox_with_resolving_names_is_checked_not_resolved():
     # Real kct drc findings carry names AND a bbox (upstream builds it with
     # _bbox_of(), which needs >= 2 points). The names resolve the finding;
@@ -732,6 +807,185 @@ def test_focus_next_and_previous_walk_the_list():
     assert go("previous") == (0, False, ["R1"])
 
 
+def test_focus_indices_are_ranges_so_membership_and_length_take_constant_time():
+    session = make_session(EditorFake())
+    n = 10_000
+    assert _focus_indices(session, "all", n, []) == (range(n), {"requested": "all"})
+    assert _focus_indices(session, 1, n, []) == (range(1, 2), {"requested": 1, "index": 1})
+    assert _focus_indices(session, "next", n, []) == (
+        range(2, 3),
+        {"requested": "next", "index": 2, "wrapped": False, "cursor": "continued"},
+    )
+    assert _focus_indices(session, "previous", n, []) == (
+        range(1, 2),
+        {"requested": "previous", "index": 1, "wrapped": False, "cursor": "continued"},
+    )
+
+
+def test_default_focus_covers_every_finding_in_order_and_skips_fingerprinting(monkeypatch):
+    fs = [
+        courtyard("R1", 110, 60),
+        Finding(rule_id="x", severity="error", message="", point=[101.0, 51.0]),
+        courtyard("R2", 120, 60),
+        courtyard("R3", 130, 65),
+    ]
+    calls = []
+
+    def spy(obj):
+        calls.append(obj)
+        return ""
+
+    monkeypatch.setattr(show_findings_mod, "_fingerprint", spy)
+    fake = EditorFake()
+    r = show(fake, fs)
+    assert r["ok"] is True, r
+    assert calls == []
+    assert r["focus"] == {"requested": "all"}
+    assert [f["index"] for f in r["findings"]] == [0, 1, 2, 3]
+    assert [f["resolved"]["footprints"] for f in r["findings"]] == [["R1"], [], ["R2"], ["R3"]]
+    assert r["selection"]["footprints"] == ["R1", "R2", "R3"]
+    assert r["totals"]["focused"] == 4
+    alone = [show(fake, fs, focus=j)["findings"][j]["action"] for j in range(4)]
+    assert [f["action"] for f in r["findings"]] == alone
+    assert len(calls) == 4
+
+
+@pytest.mark.parametrize(("step", "index", "ref"), [("next", 2, "R3"), ("previous", 0, "R1")])
+def test_an_all_call_between_an_index_and_a_step_call_keeps_the_cursor(step, index, ref):
+    fs = [courtyard("R1", 110, 60), courtyard("R2", 120, 60), courtyard("R3", 130, 65)]
+    session = make_session(EditorFake())
+
+    def go(focus):
+        r = session.run_tool(lambda s: show_findings(s, fs, focus=focus))
+        assert r["ok"], r
+        return r["focus"], r["selection"]["footprints"]
+
+    assert go(1) == ({"requested": 1, "index": 1}, ["R2"])
+    assert go("all") == ({"requested": "all"}, ["R1", "R2", "R3"])
+    assert go(step) == (
+        {"requested": step, "index": index, "wrapped": False, "cursor": "continued"},
+        [ref],
+    )
+
+
+def test_a_changed_finding_list_still_restarts_the_cursor():
+    fs = [courtyard("R1", 110, 60), courtyard("R2", 120, 60)]
+    session = make_session(EditorFake())
+
+    def go(focus, findings):
+        r = session.run_tool(lambda s: show_findings(s, findings, focus=focus))
+        assert r["ok"], r
+        return r["focus"], r["selection"]["footprints"]
+
+    assert go(1, fs) == ({"requested": 1, "index": 1}, ["R2"])
+    assert go("all", fs) == ({"requested": "all"}, ["R1", "R2"])
+    assert go("next", fs[:1]) == (
+        {
+            "requested": "next",
+            "index": 0,
+            "wrapped": False,
+            "cursor": "started (new or changed finding list)",
+        },
+        ["R1"],
+    )
+
+
+def test_overlapping_findings_deduplicate_ids_in_first_seen_order_and_keep_actions():
+    fs = [
+        Finding(rule_id="r", severity="warning", message="", refs=["R2", "R1"]),
+        Finding(rule_id="r", severity="warning", message="", refs=["R99"]),
+        Finding(rule_id="r", severity="warning", message="", refs=["R1", "R3", "R2"]),
+        # Focused finding whose resolved item was already requested by finding 0.
+        Finding(rule_id="r", severity="warning", message="", refs=["R2"]),
+    ]
+    fake = EditorFake()
+    r = show(fake, fs)
+    assert r["ok"] is True, r
+
+    expected_ids = [fake.id_of("R2"), fake.id_of("R1"), fake.id_of("R3")]
+    assert fake.set_calls == [expected_ids]
+    assert fake.calls[-2:] == ["set_selection", "selection"]
+    assert r["selection_changed"] is True
+    assert r["selection"]["footprints"] == ["R1", "R2", "R3"]
+    assert r["selection"]["count"] == 3
+    assert r["selection"]["requested_items"] == 3
+    assert r["selection"]["missing_after_select"] == []
+    assert r["totals"]["selected_items"] == 3
+    assert [f["action"] for f in r["findings"]] == [
+        "selected",
+        "nothing_to_select",
+        "selected",
+        "selected",
+    ]
+    assert all("_ids" not in f and "_focus" not in f for f in r["findings"])
+
+
+def test_missing_after_select_retains_first_seen_request_order():
+    class PartialSelectFake(EditorFake):
+        def __init__(self, drop_refs: set[str]) -> None:
+            super().__init__()
+            self._drop_ids = {self.id_of(ref) for ref in drop_refs}
+
+        def set_selection(self, ref, ids):
+            super().set_selection(ref, ids)
+            self.selected = [i for i in self.selected if i not in self._drop_ids]
+
+    fs = [
+        Finding(rule_id="r", severity="warning", message="", refs=["R2", "R1"]),
+        Finding(rule_id="r", severity="warning", message="", refs=["R1", "R3", "R2"]),
+    ]
+    fake = PartialSelectFake(drop_refs={"R3", "R2"})
+    r = show(fake, fs)
+    assert r["ok"] is True, r
+
+    expected_ids = [fake.id_of("R2"), fake.id_of("R1"), fake.id_of("R3")]
+    assert fake.set_calls == [expected_ids]
+    assert fake.calls[-2:] == ["set_selection", "selection"]
+    assert r["selection"]["requested_items"] == 3
+    assert r["totals"]["selected_items"] == 3
+    assert r["selection"]["count"] == 1
+    assert r["selection"]["footprints"] == ["R1"]
+    assert r["selection"]["missing_after_select"] == [fake.id_of("R2"), fake.id_of("R3")]
+
+
+def test_unfocused_and_unresolved_focused_findings_preserve_existing_selection():
+    fs = [
+        Finding(rule_id="r", severity="warning", message="", refs=["R2", "R1"]),
+        Finding(rule_id="r", severity="warning", message="", refs=["R99"]),
+        Finding(rule_id="r", severity="warning", message="", refs=["R1"]),
+    ]
+    fake = EditorFake()
+    existing = [fake.id_of("R3")]
+    fake.selected = list(existing)
+
+    r_empty = show(fake, fs, focus=1)
+    assert r_empty["ok"] is True, r_empty
+    assert [f["action"] for f in r_empty["findings"]] == [
+        "not_focused",
+        "nothing_to_select",
+        "not_focused",
+    ]
+    assert r_empty["selection"] is None
+    assert r_empty["selection_changed"] is False
+    assert r_empty["totals"]["selected_items"] == 0
+    assert fake.set_calls == []
+    assert "set_selection" not in fake.calls
+    assert "selection" not in fake.calls
+    assert fake.selected == existing
+
+    r_one = show(fake, fs, focus=2)
+    assert r_one["ok"] is True, r_one
+    assert [f["action"] for f in r_one["findings"]] == [
+        "not_focused",
+        "not_focused",
+        "selected",
+    ]
+    assert fake.set_calls == [[fake.id_of("R1")]]
+    assert r_one["selection"]["requested_items"] == 1
+    assert r_one["totals"]["selected_items"] == 1
+    assert r_one["selection"]["footprints"] == ["R1"]
+
+
 def test_input_hash_mismatch_flags_possibly_stale_but_still_resolves():
     report = {
         "pcb_sha256": "0" * 64,
@@ -766,6 +1020,19 @@ def test_point_messages_no_longer_carry_frame_reasons() -> None:
     # no_board_outline reasons are unreachable; #41's "board-level" wording
     # went with them.
     assert set(_POINT_MESSAGES) == {"empty_area"}
+
+
+def test_resolver_imports_without_the_selection_tool() -> None:
+    # The pure locator resolution lives in its own module (#184) so the Phase 4
+    # review tools can reuse it without the selection tool: importing it must
+    # not pull show_findings (cursor state, selection mutation) along.
+    code = (
+        "import sys; import openkonnect.tools.resolve_findings as R; "
+        "print(R.BoardIndex is not None, R.resolve is not None, "
+        "'openkonnect.tools.show_findings' in sys.modules)"
+    )
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    assert out.stdout.split() == ["True", "True", "False"], out.stdout + out.stderr
 
 
 # -- SES-10: selection -> real kct -> show_findings -> same selection ------------------
