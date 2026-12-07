@@ -7,14 +7,12 @@ Setup: start KiCad 10 with 'Enable KiCad API' on, and open
 
 from __future__ import annotations
 
-import os
-
 import pytest
 
 from openkonnect.tools.board_summary import board_summary
 from openkonnect.tools.session_status import session_status
 
-from ..conftest import FIXTURE_BOARD
+from ..conftest import FIXTURE_BOARD, require_open_fixture
 
 pytestmark = pytest.mark.live_kicad
 
@@ -22,9 +20,7 @@ pytestmark = pytest.mark.live_kicad
 def _require_fixture_open(session) -> dict:
     status = session.run_tool(session_status)
     boards = [d for d in status["documents"] if d["kind"] == "board"]
-    names = [os.path.basename(d["path"]) for d in boards]
-    if os.path.basename(FIXTURE_BOARD) not in names:
-        pytest.skip(f"live_kicad: open {FIXTURE_BOARD} in KiCad (open boards: {names})")
+    require_open_fixture(FIXTURE_BOARD, [d["path"] for d in boards])
     return status
 
 
