@@ -17,6 +17,7 @@ from typing import Any
 
 import pytest
 from kicad_tools.findings import Finding
+from kipy.board import Board as KipyBoard
 from kipy.board_types import (
     BoardArc,
     BoardBezier,
@@ -27,8 +28,9 @@ from kipy.board_types import (
     BoardShape,
 )
 from kipy.geometry import Box2, PolygonWithHoles, PolyLine, PolyLineNode, Vector2
-from kipy.proto.board.board_types_pb2 import BoardLayer
-from kipy.proto.common.types import KiCadObjectType
+from kipy.proto.board.board_types_pb2 import BoardGraphicShape, BoardLayer
+from kipy.proto.common.commands.editor_commands_pb2 import GetItemsResponse
+from kipy.proto.common.types import DocumentSpecifier, KiCadObjectType
 
 from openkonnect.backend_outline import _bezier_extent, _edge_outline, _outline
 from openkonnect.errors import ErrorCode, OpenKonnectError
@@ -115,8 +117,9 @@ def polygon(
     pwh.outline = _polyline(points)
     for hole in holes or []:
         pwh.add_hole(_polyline(hole))
-    p = BoardPolygon()
-    p.proto.shape.polygon.polygons.append(pwh.proto)  # as KiCad sends it
+    proto = BoardGraphicShape()
+    proto.shape.polygon.polygons.append(pwh.proto)  # as KiCad sends it
+    p = BoardPolygon(proto=proto)  # kipy reads its ring list in the constructor
     return _edge(p, **kw)
 
 
@@ -142,11 +145,14 @@ def _inflated(shape: Any) -> Box2:
 class Board:
     """The kipy ``Board`` calls ``_edge_outline`` may use.
 
-    ``shapes`` are board-level; ``footprints`` carry footprint-owned shapes.
-    As measured on KiCad 10.0.7 (#41, docs/ipc-client.md), footprint children
-    are not in board-level ``get_items([KOT_PCB_SHAPE])``: they are reachable
-    only through ``get_footprints()[i].definition.shapes``, at absolute
-    coordinates, with ``parent`` set to the footprint's id.
+    ``shapes`` are board-level, as kipy's ``get_items`` returns them: a concrete
+    wrapper for a shape it can classify, a bare ``BoardShape`` for one it cannot
+    (the real ``Board`` over a canned reply is exercised below). ``footprints``
+    carry footprint-owned shapes. As measured on KiCad 10.0.7 (#41,
+    docs/ipc-client.md), footprint children are not in board-level
+    ``get_items([KOT_PCB_SHAPE])``: they are reachable only through
+    ``get_footprints()[i].definition.shapes``, at absolute coordinates, with
+    ``parent`` set to the footprint's id.
     """
 
     def __init__(self, *shapes: Any, footprints: list[Any] | None = None) -> None:
@@ -331,6 +337,87 @@ def test_unknown_geometry_on_another_layer_is_ignored():
     assert outline(rect(100, 50, 140, 75), _unknown_shape(BoardLayer.BL_F_SilkS)) == box(
         100, 50, 140, 75
     )
+
+
+# -- over the real kipy ``Board`` (#221) --------------------------------------------
+
+
+class _Client:
+    """Stands in for kipy's KiCadClient: answers each request with one canned reply."""
+
+    def __init__(self, reply: Any) -> None:
+        self.reply = reply
+        self.requests: list[Any] = []
+
+    def send(self, command: Any, response_type: Any) -> Any:
+        self.requests.append(command)
+        return self.reply
+
+
+def _kipy_board(*shapes: Any) -> tuple[KipyBoard, _Client]:
+    """The real kipy ``Board`` over a transport that answers ``GetItems`` with
+    ``shapes``, packed as KiCad sends them."""
+    reply = GetItemsResponse()
+    for s in shapes:
+        reply.items.add().Pack(s.proto)
+    client = _Client(reply)
+    return KipyBoard(client, DocumentSpecifier()), client
+
+
+def test_shapes_from_kipy_get_items_are_used_as_returned(monkeypatch):
+    """``get_items`` already hands back concrete wrappers, so the reader measures
+    those very objects instead of wrapping the same protobufs a second time."""
+    board, client = _kipy_board(
+        rect(100, 50, 140, 75), rect(0, 0, 500, 500, layer=BoardLayer.BL_F_SilkS)
+    )
+    returned: list[Any] = []
+    real_get_items = board.get_items
+
+    def spy(types: Any) -> Any:
+        items = real_get_items(types)
+        returned.extend(items)
+        return items
+
+    monkeypatch.setattr(board, "get_items", spy)
+
+    edge, got = _edge_outline(board)
+
+    assert [[*c.types] for c in client.requests] == [[KiCadObjectType.KOT_PCB_SHAPE]]
+    assert [type(s).__name__ for s in returned] == ["BoardRectangle", "BoardRectangle"]
+    assert got == box(100, 50, 140, 75)
+    assert len(edge) == 1 and edge[0] is returned[0]
+
+
+def test_a_polygon_from_kipy_get_items_is_measured_by_its_own_rings():
+    """kipy reads a polygon's ring list when it wraps the reply item, so the arc
+    node and the hole are there to measure with no further conversion."""
+    p = polygon(
+        [(100, 50), [(100, 50), (120, 40), (140, 50)], (140, 75), (100, 75)],
+        holes=[[(110, 55), (120, 55), (120, 65), (110, 65)]],
+    )
+
+    edge, got = _edge_outline(_kipy_board(p)[0])
+
+    assert got == box(100, 40, 140, 75)
+    assert [type(s).__name__ for s in edge] == ["BoardPolygon"]
+    [poly] = edge[0].polygons
+    assert len(poly.outline) == 4 and [len(h) for h in poly.holes] == [4]
+
+
+def test_unknown_geometry_from_kipy_get_items_keeps_its_diagnostic():
+    """An Edge.Cuts shape kipy cannot classify comes back as the bare ``BoardShape``
+    and still raises ``internal_error`` naming its id, geometry and class."""
+    board, _ = _kipy_board(rect(100, 50, 140, 75), _unknown_shape())
+
+    with pytest.raises(OpenKonnectError) as exc:
+        _edge_outline(board)
+
+    assert exc.value.code is ErrorCode.INTERNAL
+    assert exc.value.details == {
+        "shape_id": "e5c1-unknown",
+        "geometry": None,
+        "class": "BoardShape",
+    }
 
 
 # -- footprint-owned Edge.Cuts graphics (#41) ----------------------------------------
