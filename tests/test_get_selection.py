@@ -9,7 +9,7 @@ from google.protobuf.any_pb2 import Any as AnyProto
 from kipy.board_types import FootprintInstance, Pad
 from kipy.proto.board import board_types_pb2
 from kipy.proto.common.commands import editor_commands_pb2 as ed
-from kipy.proto.common.types import base_types_pb2
+from kipy.proto.common.types import KiCadObjectType, base_types_pb2
 
 from openkonnect.backend import SELECTION_KINDS, BoardRef, KipyBackend
 from openkonnect.backend_readers import _boxes, _describe, _kind_of, _read_selection
@@ -203,11 +203,82 @@ def test_boxes_keep_the_item_to_box_pairing():
     assert out == {"via-b": {"x0_nm": 1_000, "y0_nm": 2_000, "x1_nm": 1_300, "y1_nm": 2_400}}
 
 
-def test_kipy_backend_maps_every_selection_kind():
-    from openkonnect.backend import SELECTION_KINDS
-    from openkonnect.backend_readers import _kind_types
+#: Every supported kind with the ``KiCadObjectType`` its filter sends and the protobuf
+#: message KiCad answers with, in the ``error.details.allowed`` order.
+EVERY_KIND = (
+    ("footprint", KiCadObjectType.KOT_PCB_FOOTPRINT, board_types_pb2.FootprintInstance),
+    ("pad", KiCadObjectType.KOT_PCB_PAD, board_types_pb2.Pad),
+    ("track", KiCadObjectType.KOT_PCB_TRACE, board_types_pb2.Track),
+    ("arc", KiCadObjectType.KOT_PCB_ARC, board_types_pb2.Arc),
+    ("via", KiCadObjectType.KOT_PCB_VIA, board_types_pb2.Via),
+    ("zone", KiCadObjectType.KOT_PCB_ZONE, board_types_pb2.Zone),
+    ("shape", KiCadObjectType.KOT_PCB_SHAPE, board_types_pb2.BoardGraphicShape),
+    ("text", KiCadObjectType.KOT_PCB_TEXT, board_types_pb2.BoardText),
+    ("textbox", KiCadObjectType.KOT_PCB_TEXTBOX, board_types_pb2.BoardTextBox),
+    ("field", KiCadObjectType.KOT_PCB_FIELD, board_types_pb2.Field),
+    ("dimension", KiCadObjectType.KOT_PCB_DIMENSION, board_types_pb2.Dimension),
+    ("barcode", KiCadObjectType.KOT_PCB_BARCODE, board_types_pb2.Barcode),
+    ("reference_image", KiCadObjectType.KOT_PCB_REFERENCE_IMAGE, board_types_pb2.ReferenceImage),
+    ("group", KiCadObjectType.KOT_PCB_GROUP, board_types_pb2.Group),
+)
 
-    assert set(_kind_types()) == set(SELECTION_KINDS)
+
+def _every_kind_items():
+    """One packed message per supported kind, its id set to the kind's name where that is a KIID.
+
+    A field's id is a ``FieldId``, not a KIID, which is why the backend gives it no session ID.
+    """
+    packed = []
+    for kind, _, message in EVERY_KIND:
+        msg = message()
+        if isinstance(msg.id, base_types_pb2.KIID):
+            msg.id.value = kind
+        packed.append(_packed(msg))
+    return packed
+
+
+def test_read_selection_decodes_every_supported_kind():
+    # A message type kipy has no wrapper for rides along: counted, not decoded.
+    odd = base_types_pb2.KIID(value="x")
+    reply = ed.SelectionResponse(items=[*_every_kind_items(), _packed(odd)])
+    client = ProtoClient({ed.SelectionResponse: reply})
+
+    items, undescribed = _read_selection(client, base_types_pb2.DocumentSpecifier(), [])
+
+    assert tuple(kind for kind, _, _ in EVERY_KIND) == SELECTION_KINDS
+    assert [_kind_of(i) for i in items] == [kind for kind, _, _ in EVERY_KIND]
+    assert undescribed == {"kiapi.common.types.KIID": 1}
+
+
+def test_read_selection_keeps_concrete_shapes_and_dimensions():
+    packed = []
+    for variant in ("segment", "arc", "circle", "rectangle", "polygon", "bezier"):
+        shape = board_types_pb2.BoardGraphicShape()
+        getattr(shape.shape, variant).SetInParent()
+        packed.append(_packed(shape))
+    for variant in ("aligned", "orthogonal", "radial", "leader", "center"):
+        dimension = board_types_pb2.Dimension()
+        getattr(dimension, variant).SetInParent()
+        packed.append(_packed(dimension))
+    client = ProtoClient({ed.SelectionResponse: ed.SelectionResponse(items=packed)})
+
+    items, undescribed = _read_selection(client, base_types_pb2.DocumentSpecifier(), [])
+
+    assert [type(i).__name__ for i in items] == [
+        "BoardSegment",
+        "BoardArc",
+        "BoardCircle",
+        "BoardRectangle",
+        "BoardPolygon",
+        "BoardBezier",
+        "AlignedDimension",
+        "OrthogonalDimension",
+        "RadialDimension",
+        "LeaderDimension",
+        "CenterDimension",
+    ]
+    assert [_kind_of(i) for i in items] == ["shape"] * 6 + ["dimension"] * 5
+    assert undescribed == {}
 
 
 class Board:
@@ -293,8 +364,6 @@ def _board_ref():
     [(["footprint"], ["fp-r1"]), (None, ["fp-r1", "pad-1"]), ([], ["fp-r1", "pad-1"])],
 )
 def test_selected_ids_reads_only_get_selection(monkeypatch, kinds, expected):
-    from kipy.proto.common.types import KiCadObjectType
-
     fp = _footprint("R1", "fp-r1", ())
     pad = _pad("pad-1", "1", "GND", 0, 0)
     reply = ed.SelectionResponse(
@@ -312,6 +381,28 @@ def test_selected_ids_reads_only_get_selection(monkeypatch, kinds, expected):
     assert isinstance(request, ed.GetSelection)
     assert request.header.document == ref.handle
     assert list(request.types) == ([KiCadObjectType.KOT_PCB_FOOTPRINT] if kinds else [])
+
+
+def test_selected_ids_sends_each_kinds_enum_in_caller_order():
+    # The selected-ID-only path shares the table: what it asks for is what it decodes.
+    reply = ed.SelectionResponse(items=_every_kind_items())
+    backend = _backend(None, {ed.SelectionResponse: reply})
+    ref = _board_ref()
+    sent = backend._kicad._client.sent
+
+    # Every kind goes out as its own enum, and the reply is narrowed to the asked kinds.
+    # A field has no KIID of its own, so it is the one kind without a session ID.
+    every = [kind for kind, _, _ in EVERY_KIND]
+    assert backend.selected_ids(ref, every) == [k for k in every if k != "field"]
+    assert list(sent[-1].types) == [object_type for _, object_type, _ in EVERY_KIND]
+
+    # A caller's order is kept going out; the IDs come back in KiCad's reply order.
+    assert backend.selected_ids(ref, ["group", "arc", "footprint"]) == ["footprint", "arc", "group"]
+    assert list(sent[-1].types) == [
+        KiCadObjectType.KOT_PCB_GROUP,
+        KiCadObjectType.KOT_PCB_ARC,
+        KiCadObjectType.KOT_PCB_FOOTPRINT,
+    ]
 
 
 def test_selected_footprint_reports_the_pad_nets_kipy_sent_with_it():

@@ -9,7 +9,7 @@ sends its own requests instead of calling kipy's ``get_selection``.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from .backend_outline import _edge_outline
 
@@ -36,48 +36,54 @@ if TYPE_CHECKING:
 # (only KiCad.run_action, marked unstable), see spec SES-14/15.
 
 
+class _Kind(NamedTuple):
+    """One selection kind, defined once.
+
+    ``name`` is what ``get_selection`` reports and accepts as a filter,
+    ``object_type`` the ``KiCadObjectType`` member its filter sends and
+    ``wrapper`` the ``kipy.board_types`` class its items decode to. The last two
+    are named rather than imported so this module still loads without kipy.
+    """
+
+    name: str
+    object_type: str
+    wrapper: str
+
+
+#: The one table behind ``SELECTION_KINDS``, the GetSelection filter and the wrapper
+#: classifier, in the order ``error.details.allowed`` lists the kinds. A kind is
+#: added or renamed here once. Concrete shape and dimension wrappers subclass the
+#: ``BoardShape`` / ``Dimension`` rows, so they classify as ``shape`` / ``dimension``.
+_KINDS = (
+    _Kind("footprint", "KOT_PCB_FOOTPRINT", "FootprintInstance"),
+    _Kind("pad", "KOT_PCB_PAD", "Pad"),
+    _Kind("track", "KOT_PCB_TRACE", "Track"),
+    _Kind("arc", "KOT_PCB_ARC", "ArcTrack"),
+    _Kind("via", "KOT_PCB_VIA", "Via"),
+    _Kind("zone", "KOT_PCB_ZONE", "Zone"),
+    _Kind("shape", "KOT_PCB_SHAPE", "BoardShape"),
+    _Kind("text", "KOT_PCB_TEXT", "BoardText"),
+    _Kind("textbox", "KOT_PCB_TEXTBOX", "BoardTextBox"),
+    _Kind("field", "KOT_PCB_FIELD", "Field"),
+    _Kind("dimension", "KOT_PCB_DIMENSION", "Dimension"),
+    _Kind("barcode", "KOT_PCB_BARCODE", "Barcode"),
+    _Kind("reference_image", "KOT_PCB_REFERENCE_IMAGE", "ReferenceImage"),
+    _Kind("group", "KOT_PCB_GROUP", "Group"),
+)
+
+
 def _kind_types() -> dict[str, Any]:
     from kipy.proto.common.types import KiCadObjectType as T
 
-    return {
-        "footprint": T.KOT_PCB_FOOTPRINT,
-        "pad": T.KOT_PCB_PAD,
-        "track": T.KOT_PCB_TRACE,
-        "arc": T.KOT_PCB_ARC,
-        "via": T.KOT_PCB_VIA,
-        "zone": T.KOT_PCB_ZONE,
-        "shape": T.KOT_PCB_SHAPE,
-        "text": T.KOT_PCB_TEXT,
-        "textbox": T.KOT_PCB_TEXTBOX,
-        "field": T.KOT_PCB_FIELD,
-        "dimension": T.KOT_PCB_DIMENSION,
-        "barcode": T.KOT_PCB_BARCODE,
-        "reference_image": T.KOT_PCB_REFERENCE_IMAGE,
-        "group": T.KOT_PCB_GROUP,
-    }
+    return {k.name: getattr(T, k.object_type) for k in _KINDS}
 
 
 def _kind_of(item: Any) -> str | None:
     from kipy import board_types as bt
 
-    for cls, kind in (
-        (bt.FootprintInstance, "footprint"),
-        (bt.Pad, "pad"),
-        (bt.ArcTrack, "arc"),
-        (bt.Track, "track"),
-        (bt.Via, "via"),
-        (bt.Zone, "zone"),
-        (bt.BoardShape, "shape"),
-        (bt.BoardTextBox, "textbox"),
-        (bt.BoardText, "text"),
-        (bt.Field, "field"),
-        (bt.Dimension, "dimension"),
-        (bt.Barcode, "barcode"),
-        (bt.ReferenceImage, "reference_image"),
-        (bt.Group, "group"),
-    ):
-        if isinstance(item, cls):
-            return kind
+    for kind in _KINDS:
+        if isinstance(item, getattr(bt, kind.wrapper)):
+            return kind.name
     return None
 
 
