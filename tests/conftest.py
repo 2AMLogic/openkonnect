@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import os
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
 
@@ -193,6 +193,22 @@ def live_session() -> Session:
     return session
 
 
+def require_open_fixture(fixture: str, paths: Iterable[str | None]) -> str:
+    """The first of ``paths`` that is a saved copy of ``fixture``, or skip.
+
+    The one board check behind the ``live_kicad`` fixtures that need a named
+    fixture board open (#216). ``paths`` are what KiCad reports for its open
+    boards; a board that was never saved reports ``None`` and is ignored. A board
+    matches on its basename, so a saved copy of the fixture passes too.
+    """
+    saved = [p for p in paths if p]
+    match = [p for p in saved if os.path.basename(p) == os.path.basename(fixture)]
+    if not match:
+        names = [os.path.basename(p) for p in saved]
+        pytest.skip(f"live_kicad: open {fixture} in KiCad (open boards: {names})")
+    return match[0]
+
+
 @pytest.fixture
 def opened(live_session):
     """The live session, but only with the selection fixture board open.
@@ -201,9 +217,7 @@ def opened(live_session):
     ``tests/fixtures/selection.kicad_pcb`` open in the PCB editor.
     """
     r = live_session.run_tool(lambda s: {"boards": s.call(lambda b: b.open_boards())})
-    names = [os.path.basename(b.path) for b in r.get("boards") or [] if b.path]
-    if os.path.basename(SELECTION_BOARD) not in names:
-        pytest.skip(f"live_kicad: open {SELECTION_BOARD} in KiCad (open boards: {names})")
+    require_open_fixture(SELECTION_BOARD, [b.path for b in r.get("boards") or []])
     return live_session
 
 

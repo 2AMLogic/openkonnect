@@ -13,7 +13,6 @@ It never edits or saves the board.
 from __future__ import annotations
 
 import json
-import os
 import subprocess
 
 import pytest
@@ -23,7 +22,7 @@ from openkonnect.kct import find_kct
 from openkonnect.tools.get_selection import get_selection
 from openkonnect.tools.show_findings import show_findings
 
-from ..conftest import SELECTION_BOARD
+from ..conftest import SELECTION_BOARD, require_open_fixture
 
 pytestmark = pytest.mark.live_kicad
 
@@ -32,13 +31,10 @@ pytestmark = pytest.mark.live_kicad
 def board(live_session):
     refs = live_session.run_tool(lambda s: {"boards": s.call(lambda b: b.open_boards())})
     boards = refs.get("boards") or []
-    match = [r for r in boards if os.path.basename(r.path) == os.path.basename(SELECTION_BOARD)]
-    if not match:
-        names = [os.path.basename(r.path) for r in boards]
-        pytest.skip(f"live_kicad: open {SELECTION_BOARD} in KiCad (open boards: {names})")
+    path = require_open_fixture(SELECTION_BOARD, [r.path for r in boards])
     if find_kct() is None:
         pytest.skip("live_kicad: kct (kicad-tools) not found")
-    ref = match[0]
+    ref = next(r for r in boards if r.path == path)
     if file_state(ref.path)["sha256"] != file_state(SELECTION_BOARD)["sha256"]:
         pytest.skip("live_kicad: the open selection fixture differs from the repo copy")
     yield ref

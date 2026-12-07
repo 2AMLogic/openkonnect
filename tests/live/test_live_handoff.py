@@ -21,7 +21,6 @@ editor is re-synced to the restored file.
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
 import pytest
@@ -32,7 +31,7 @@ from openkonnect.tools.run_kct_handoff import run_kct_handoff
 from openkonnect.tools.session_status import session_status
 from openkonnect.tools.sync_from_disk import sync_from_disk
 
-from ..conftest import SELECTION_BOARD, remove_kct_artifacts
+from ..conftest import SELECTION_BOARD, remove_kct_artifacts, require_open_fixture
 
 pytestmark = pytest.mark.live_kicad
 
@@ -71,13 +70,9 @@ def _remove_new_files(board: Path, before: set[str]) -> None:
 def open_fixture(live_session):
     status = live_session.run_tool(session_status)
     boards = [d for d in status["documents"] if d["kind"] == "board"]
-    match = [d for d in boards if os.path.basename(d["path"]) == os.path.basename(SELECTION_BOARD)]
-    if not match:
-        names = [os.path.basename(d["path"]) for d in boards]
-        pytest.skip(f"live_kicad: open {SELECTION_BOARD} in KiCad (open boards: {names})")
+    path = Path(require_open_fixture(SELECTION_BOARD, [d["path"] for d in boards]))
     if find_kct() is None:
         pytest.skip("live_kicad: kct (kicad-tools) not found")
-    path = Path(match[0]["path"])
     original = path.read_bytes()
     before = {p.name for p in path.parent.iterdir()}
     yield path
