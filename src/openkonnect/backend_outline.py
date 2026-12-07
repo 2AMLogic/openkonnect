@@ -24,6 +24,13 @@ def _edge_outline(board: Any) -> tuple[list[Any], dict[str, int] | None]:
     curve extents), not ``get_item_bounding_box``: KiCad's box includes the
     drawn line width, which moved the board-frame origin by half a stroke (#32).
 
+    kipy's ``Board.get_items`` already returns a shape as its concrete wrapper
+    (``BoardRectangle``, ``BoardPolygon``, ...): it converts every reply item
+    itself (``Board._to_concrete_items``, kipy 0.8.0), and leaves one it cannot
+    classify as the bare ``BoardShape``. The shapes are therefore used as
+    returned; converting them again would only wrap the same protobuf a second
+    time, once per shape and once more per ring group of a polygon (#221).
+
     ``Board.get_shapes`` would give the same shapes (kipy 0.8.0 keeps an
     unclassified shape as a bare ``BoardShape``); ``get_items`` is used so that
     shape is visible here, and an Edge.Cuts shape that is not one of the six
@@ -36,12 +43,11 @@ def _edge_outline(board: Any) -> tuple[list[Any], dict[str, int] | None]:
     ``GetItems(KOT_PCB_SHAPE)`` (they come only through
     ``FootprintInstance.definition``; docs/ipc-client.md).
     """
-    from kipy.board_types import to_concrete_board_shape
     from kipy.proto.board.board_types_pb2 import BoardLayer
     from kipy.proto.common.types import KiCadObjectType
 
     edge = [
-        to_concrete_board_shape(s)
+        s
         for s in board.get_items([KiCadObjectType.KOT_PCB_SHAPE])
         if s.layer == BoardLayer.BL_Edge_Cuts
     ]
