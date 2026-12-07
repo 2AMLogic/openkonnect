@@ -3,6 +3,17 @@
 Chronological record of merged pull requests and closed issues, newest first.
 Maintained by the Loom Guide role; entries are appended automatically.
 
+## Entries
+
+### 2026-12-07
+
+- **PR #217**: refactor: derive selection kinds from one table
+- **Issue #215** (closed): Define each KiCad selection kind once
+
+### 2026-12-06
+
+- **PR #144**: fix: treat empty list_footprints refs as an omitted filter
+
 ### 2026-12-03
 
 - **PR #212**: perf(pads): filter footprints before building pad owners and skip get_pads on empty matches
