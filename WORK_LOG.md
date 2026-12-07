@@ -8,7 +8,6 @@ Maintained by the Loom Guide role; entries are appended automatically.
 ### 2026-12-07
 
 - **PR #217**: refactor: derive selection kinds from one table
-- **Issue #215** (closed): Define each KiCad selection kind once
 
 ### 2026-12-06
 
