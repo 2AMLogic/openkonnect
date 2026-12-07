@@ -110,11 +110,11 @@ def str_list(
     each caller's own message and details, named for its own argument.
 
     This coercer does **not** decide what an empty value means: an empty list
-    and an empty string pass through untouched for the caller's tail to answer
-    (``parse_refs`` keeps ``[]`` matching nothing, ``parse_kinds`` keeps ``[]``
-    meaning no filter; #142 rules the fleet-wide answer). ``strip`` is the one
-    opt-in tail: entries are stripped, and an entry that strips to empty is
-    rejected, as the ``REF``/``REF.PAD`` argument requires.
+    and an empty string pass through untouched, and the caller's tail
+    interprets them. ``parse_refs`` is the example: it treats ``None``,
+    ``""``, ``[]`` and ``()`` as an omitted reference filter. ``strip`` is the
+    one opt-in tail: entries are stripped, and an entry that strips to empty
+    is rejected, as the ``REF``/``REF.PAD`` argument requires.
     """
     from .. import errors as E
 
