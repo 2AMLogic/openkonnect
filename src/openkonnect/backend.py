@@ -18,6 +18,7 @@ from typing import Any, Protocol
 
 from .backend_outline import _edge_outline, _outline
 from .backend_readers import (
+    _KINDS,
     _board_index,
     _copper,
     _footprints,
@@ -216,22 +217,7 @@ class IpcBackend(Protocol):
 
 
 #: Item kinds ``selection`` reports, and the filter values ``get_selection`` accepts.
-SELECTION_KINDS = (
-    "footprint",
-    "pad",
-    "track",
-    "arc",
-    "via",
-    "zone",
-    "shape",
-    "text",
-    "textbox",
-    "field",
-    "dimension",
-    "barcode",
-    "reference_image",
-    "group",
-)
+SELECTION_KINDS = tuple(k.name for k in _KINDS)
 
 #: Kinds that carry copper connectivity (a net).
 COPPER_KINDS = ("track", "arc", "via", "zone")
