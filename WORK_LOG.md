@@ -7,7 +7,14 @@ Maintained by the Loom Guide role; entries are appended automatically.
 
 ### 2026-12-07
 
+- **PR #222**: refactor: reuse the shapes kipy get_items returns in the Edge.Cuts reader
+- **PR #219**: test: share one fixture-board check across the live-test guards
+- **PR #218**: docs(common): fix str_list docstring's stale empty-value example
 - **PR #217**: refactor: derive selection kinds from one table
+- **Issue #221** (closed): Reuse kipy shape wrappers when reading board Edge.Cuts
+- **Issue #216** (closed): Use one live-test fixture board check
+- **Issue #215** (closed): Define each KiCad selection kind once
+- **Issue #214** (closed): docs: update str_list docstring in tools/common.py for parse_refs([]) after #142
 
 ### 2026-12-06
 
