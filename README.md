@@ -4,6 +4,8 @@ An MIT-licensed MCP server that lets an LLM agent drive a **running KiCad 10**:
 schematic, layout, placement, routing, design review and manufacturing tools,
 through KiCad's IPC API.
 
+Part of the **[2AM Logic](https://2amlogic.com)** open PCB stack alongside **[kicad-tools](https://github.com/2AMLogic/kicad-tools)** ([kicad-tools.org](https://kicad-tools.org) — headless CLI, C++ router & tapeout dossiers) and **[pcba-bench](https://github.com/2AMLogic/pcba-bench)** (10-board unattended agentic PCBA benchmark).
+
 > **Status: Phase 0 bootstrap.** The MCP server runs and exposes read-only
 > tools that inspect the session and the open board, plus the save, sync and
 > handoff tools that write files or reload the editor (see [Tools](#tools)).
@@ -120,7 +122,7 @@ Konnect-EDA or Orchis.ai LLC.** It contains none of their code. See
 
 ## Design
 
-- **Python**, built on [kicad-tools](https://github.com/rjwalters/kicad-tools)
+- **Python**, built on [kicad-tools](https://github.com/2AMLogic/kicad-tools)
   (MIT). File-level work (parsing, checks, netlists, exports) comes from
   kicad-tools. openkonnect adds what needs a live editor: the IPC session,
   selection and view state, and interactive edits in an open board or schematic.
