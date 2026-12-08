@@ -15,6 +15,7 @@ Maintained by the Loom Guide role; entries are appended automatically.
 - **Issue #216** (closed): Use one live-test fixture board check
 - **Issue #215** (closed): Define each KiCad selection kind once
 - **Issue #214** (closed): docs: update str_list docstring in tools/common.py for parse_refs([]) after #142
+- **Issue #142** (closed): Treat empty list_footprints refs as an omitted filter
 
 ### 2026-12-06
 
