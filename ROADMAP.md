@@ -3,7 +3,7 @@
 **Mission**: give any MCP-capable LLM agent a free, permissively licensed way to
 drive a **running KiCad 10** editor. openkonnect is the live-editor layer;
 anything that works offline on `.kicad_*` files belongs in
-[kicad-tools](https://github.com/rjwalters/kicad-tools).
+[kicad-tools](https://github.com/2AMLogic/kicad-tools).
 
 **Status as of 2026-11-15, `main` @ `5110555`.** Phase and principle numbers
 are stable: [spec/capabilities.md](spec/capabilities.md) cites them.
