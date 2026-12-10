@@ -5,6 +5,10 @@ Maintained by the Loom Guide role; entries are appended automatically.
 
 ## Entries
 
+### 2026-12-08
+
+- **PR #225**: docs: point kicad-tools links to 2AMLogic org and cross-link PCB triad
+
 ### 2026-12-07
 
 - **PR #222**: refactor: reuse the shapes kipy get_items returns in the Edge.Cuts reader
