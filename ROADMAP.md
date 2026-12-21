@@ -3,10 +3,17 @@
 **Mission**: give any MCP-capable LLM agent a free, permissively licensed way to
 drive a **running KiCad 10** editor. openkonnect is the live-editor layer;
 anything that works offline on `.kicad_*` files belongs in
-[kicad-tools](https://github.com/2AMLogic/kicad-tools).
+[kicad-tools](https://github.com/2AMLogic/kicad-tools). It is driving toward a
+v1.0 in which every capability in [spec/capabilities.md](spec/capabilities.md)
+is either implemented from its clean-room spec or deferred with a reason, and
+each built tool has a recorded run against a real KiCad 10.
 
-**Status as of 2026-11-15, `main` @ `5110555`.** Phase and principle numbers
-are stable: [spec/capabilities.md](spec/capabilities.md) cites them.
+**Status as of 2026-12-21, `main` @ `14b7d3b`.** This file orders the work. The
+evidence of record is [spec/capabilities.md](spec/capabilities.md) (what each
+tool must do, and which entries are built), the README tool table, and the
+tests under `tests/`. [WORK_PLAN.md](WORK_PLAN.md) is a generated snapshot of
+the tracker, not direction. Phase and principle numbers are stable:
+the spec cites them.
 
 ## Principles
 
@@ -39,59 +46,75 @@ are stable: [spec/capabilities.md](spec/capabilities.md) cites them.
 
 ## Where it stands
 
-Fourteen MCP tools are registered and unit-tested on a fake IPC backend (README
-tool table; `src/openkonnect/tools/`). CI runs lint, tests on Python 3.10 and
-3.12, and a non-blocking `kicad-tools-main` job.
+Fifteen MCP tools are registered (`src/openkonnect/server.py`; README tool
+table) and unit-tested on a fake IPC backend. CI runs lint, tests on Python
+3.10 and 3.12, and a non-blocking `kicad-tools-main` job. The dependency pin is
+`kicad-tools>=0.29,<0.30` (`pyproject.toml`; raised by #89).
 
 - **Phase 0, Foundations: done.** Spec v0 (#1), bootstrap with `session_status`
   and `board_summary` (#2), file sync and the handoff protocol with
   `save_before_external_write`, `sync_from_disk`, `run_kct_handoff` (#4, PR #13;
   hardened in #59, #63, #65), IPC client decision `kipy` (#2,
-  `docs/ipc-client.md`), permissive-reuse rules (#7), kicad-tools boundary
-  (#6, `docs/architecture.md`). The live harness exists: `tests/live/`, the
-  `live_kicad` marker, the `--live` opt-in (#40) and fixture boards in
-  `tests/fixtures/`. It runs only by hand; see Blocked and waiting.
-- **Phase 1, Live session and read-only inspection: partly built.** Done:
+  [docs/ipc-client.md](docs/ipc-client.md)), permissive-reuse rules (#7),
+  kicad-tools boundary (#6, [docs/architecture.md](docs/architecture.md)). The
+  live harness exists: `tests/live/`, the `live_kicad` marker, the `--live`
+  opt-in (#40) and fixture boards in `tests/fixtures/`. It runs only by hand.
+- **Phase 1, Live session and read-only inspection: mostly built.** Done:
   `list_instances` SES-02 (#70), `get_selection` SES-08 (#5, PR #16),
   `list_footprints` LAY-02 (#68), `footprint_pads` LAY-03 (#75), `list_nets`
-  LAY-04 (#69), `list_zones` LAY-06 (#78), `list_copper` LAY-05 (#86,
-  PR #93), `layers_and_stackup` LAY-07 (#87, PR #98). Not built: SES-03,
-  SES-11, SES-12, SES-16, LAY-08, LAY-09.
+  LAY-04 (#69), `list_copper` LAY-05 (#86), `list_zones` LAY-06 (#78),
+  `layers_and_stackup` LAY-07 (#87), `board_outline` LAY-08 (#88, PR #95).
+  Not built: `select_instance` SES-03, `snapshot_board` SES-11,
+  `compare_with_disk` SES-12, `view_state` SES-16, `design_rules` LAY-09,
+  `render_board` LAY-18.
 - **Phase 4, Design review: two items built early.** `show_findings` SES-09
-  (PR #16) and the selection round-trip tests SES-10
-  (`tests/test_show_findings.py`, `test_round_trip_*`; kept green against
-  kicad-tools `main` by #81).
+  (PR #16), which now reads kicad-tools' versioned finding format and refuses
+  an unknown version (#111, PR #117; upstream gap G1), and the selection
+  round-trip tests SES-10 (`tests/test_show_findings.py`).
 - **Phases 2, 3, 5, 6: not started.** No tool edits the open board over IPC
   yet; the only writes are save, reload and the `kct` handoff.
+- **Since the last revision (2026-11-15) the merged work is upkeep, not new
+  capability:** `board_outline`, the pin raise and the G1 adoption landed by
+  2026-11-16; everything after is refactors, performance and test hygiene on
+  the existing tools (#97 to #221), plus the `kct route` re-derivation (#113,
+  PR #135).
 - **Live verification is behind the code.** The PRs for `list_instances` (#71),
   `list_footprints` (#72), `list_nets` (#73), `footprint_pads` (#76),
-  `list_zones` (#79), `list_copper` (#93) and `layers_and_stackup` (#98) each
-  record that no run against a real KiCad was made. `list_zones` has no test
-  under `tests/live/` at all; the rest do.
+  `list_zones` (#79), `list_copper` (#93), `layers_and_stackup` (#98) and
+  `board_outline` (#95) record no run against a real KiCad. `list_zones` has no
+  test under `tests/live/` at all; the rest do. These eight are a floor, not a
+  total. PR #117 changed the input `show_findings` accepts and left the live
+  re-run of the selection round trip (`tests/live/test_live_selection.py`) to
+  the next operator session. The session, handoff and selection live tests
+  have recorded runs on KiCad 10.0.7 (PRs #39, #48), but those predate later
+  changes to the same tools and have not been reconciled.
+- **The README's status banner still reads "Phase 0 bootstrap".** The tool
+  table beside it is current; the banner is not.
 
 ## Now
 
-Each is one PR built from an existing spec entry. Per
+The tracker holds no dispatchable issue: the three open issues are the two
+operator holds under Blocked and waiting and a generated digest (#83). The
+items below are the remaining Phase 1 work and **none has an issue yet**. Each
+is one PR built from an existing spec entry; per
 [spec/README.md](spec/README.md), the implementer must not be that entry's
-spec author. `board_outline` is already being built (#88, `loom:building`);
-the rest have no issue yet.
+spec author.
 
 | What | Done when | Blocked by |
 |------|-----------|------------|
-| `board_outline` (LAY-08): closed polygons, extents, frame offset, grid and drill origins — in progress as #88 | Tool registered; fake-backend unit tests; a `tests/live/` test; README row; spec entry marked built; `tests/test_doc_drift.py` passes; an open or missing outline is reported, never a rectangle | nothing |
-| `snapshot_board` (SES-11): the open board, unsaved changes included, as a temporary `.kicad_pcb` with project files beside it | Same checklist as `board_outline`; the saved file's hash is unchanged after the call | nothing |
+| `snapshot_board` (SES-11): the open board, unsaved changes included, as a temporary `.kicad_pcb` with project files beside it | Tool registered; fake-backend unit tests; a `tests/live/` test; README row; spec entry marked built; `tests/test_doc_drift.py` passes; the saved file's hash is unchanged after the call | nothing |
 | `select_instance` (SES-03) | Same checklist; a different instance answering later fails with `instance_changed` | nothing |
 | Live test for `list_zones` | `tests/live/test_live_list_zones.py` exists, is skipped without `--live`, and names the fixture board it needs | nothing |
+| `design_rules` (LAY-09), file-level on KiCad 10 through kicad-tools | Tool registered with tests; the result carries the C-8 note that unsaved rule edits are not visible | nothing (the pin raise it waited on is done, #89) |
 
 ## Next
 
 | What | Done when | Unblocked by |
 |------|-----------|--------------|
 | `compare_with_disk` (SES-12), built on `kct pcb diff` | Tool registered with tests; its temporary directory is gone after every call | `snapshot_board` |
-| `view_state` (SES-16, read half: active and visible layers) | Tool registered with tests; the viewport is not reported | `layers_and_stackup`, so both tools name layers the same way |
-| `design_rules` (LAY-09), file-level on KiCad 10 through kicad-tools | Tool registered; the result carries the C-8 note that unsaved rule edits are not visible | the kicad-tools pin raise, so it is written against current `kct` output |
-| Adopt the versioned finding format in `show_findings` (G1) | `show_findings` reads the versioned format and refuses an unknown version, with a test | delivered by #111 |
-| Tick the Phase 1 exit criteria | Every Phase 1 spec entry is marked built or deferred with a reason, and each has a recorded live run | the Now items, and #74 |
+| `render_board` (LAY-18), file-level through kicad-tools because KiCad 10's API cannot plot | Tool registered with tests; the image is rendered from a `snapshot_board` capture, so unsaved changes show, and is labelled with the snapshot ID | `snapshot_board` |
+| `view_state` (SES-16, read half: active and visible layers) | Tool registered with tests; the viewport is not reported | nothing (`layers_and_stackup` is built, so both name layers the same way) |
+| Tick the Phase 1 exit criteria | Every Phase 1 spec entry is marked built or deferred with a reason, and each has a recorded live run | the Now items, and the live runs under Blocked and waiting |
 
 ## Later
 
@@ -126,15 +149,17 @@ Direction only. Each phase keeps its original exit criterion.
 
 ## Blocked and waiting
 
-- **[WORK_PLAN.md](WORK_PLAN.md)'s generated body lags the labels.** Its
-  buckets were regenerated on `main` and now list #86, #87, #88, #90 and #91,
-  but its In Progress row still reads _None_ while #88 carries
-  `loom:building`. Trust the forge labels over the generated table when
-  picking work.
-- **#74, live run of `list_nets` against KiCad 10**, is held for a person at a
-  machine with KiCad 10 and the API on. The same kind of run is owed for
-  `list_instances`, `list_footprints`, `footprint_pads`, `list_zones`,
-  `list_copper` and `layers_and_stackup`.
+- **#74, live run of `list_nets` against KiCad 10**, is held (`loom:operator`)
+  for a person at a machine with KiCad 10 and the API on. The same kind of run
+  is owed for at least `list_instances`, `list_footprints`, `footprint_pads`,
+  `list_zones`, `list_copper`, `layers_and_stackup` and `board_outline`, and
+  for the `show_findings` round trip that PR #117 changed; none of those has
+  its own issue.
+- **#113, the `kct route` claims re-derived against the locked kicad-tools
+  0.29**, is merged (PR #135, which records the runs) and held open
+  (`loom:operator`) on its live-verification criterion. Layer escalation under
+  `--auto-layers` was not observed in those runs. Closing it is the operator's
+  call.
 - **Live tests cannot run in CI.** KiCad 10's API talks only to a running GUI;
   headless use arrives in KiCad 11 (spec, "What KiCad 10's IPC API allows").
   Until then live evidence comes from hand runs with `--live`.
@@ -151,10 +176,18 @@ Direction only. Each phase keeps its original exit criterion.
 - An external autorouter round trip (RTE-09) and GUI automation: both are out
   of scope in the spec's "Considered and not specified".
 
-## What changed in this revision (2026-11-13)
+## Open direction questions
 
-The per-phase checklists became the status and Now / Next / Later sections
-above. Corrected: Phase 0's live harness and six Phase 1 tools were still
-unticked though merged; the IPC-client, schematic-scope and live-CI questions
-are answered and moved out of the open-questions table; upstream gaps G1, G2
-and G4, listed as open in `docs/architecture.md`, are closed upstream.
+1. At least the eight tools listed under Where it stands have no recorded run against a real KiCad 10 (the count is a floor; PR #117 also left a live re-run owed), and #74 has waited on one since 2026-11-05. Must those live runs be recorded before Phase 2 (edits over IPC) starts, or may Phase 2 be specified and built on fake-backend evidence while the runs stay owed?
+2. No capability issue has been filed since 2026-11-16 and the tracker has nothing dispatchable. Should the remaining Phase 1 tools in Now and Next be filed and built now, or is new capability on hold until the live runs are in?
+3. Phase 2 opens with a question the spec leaves open in SES-17: how do IPC edits avoid colliding with the user editing at the same time? Who decides that, and does it need a spec revision before any Phase 2 issue is filed?
+4. Phase 5: live schematic access waits for KiCad 11. Is a file-level schematic fallback through the handoff protocol worth shipping on KiCad 10, or does Phase 5 wait?
+5. Should the README's "Status: Phase 0 bootstrap" banner be replaced with the phase status given here, and if so what is the one-line public status?
+
+## What changed in this revision (2026-12-21)
+
+`board_outline`, the kicad-tools pin raise and the G1 adoption moved to done
+(unblocking `design_rules`); `render_board` (LAY-18), which earlier revisions
+left out, joined the remaining Phase 1 work; the live runs owed are counted as
+a floor, not a total; #113 joined the operator holds; the stale note about
+`WORK_PLAN.md` was dropped; the open direction questions are new.
