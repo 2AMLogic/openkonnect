@@ -5,6 +5,14 @@ Maintained by the Loom Guide role; entries are appended automatically.
 
 ## Entries
 
+### 2026-12-21
+
+- **PR #230**: docs: refresh the roadmap to 2026-12-21
+
+### 2026-12-19
+
+- **Issue #197** (closed): Guide docs-maintenance tick hand-writes the WORK_PLAN receipt and body, so every tick falls off the docs-only fast path
+
 ### 2026-12-17
 
 - **PR #227**: Bump Repo Skills 0.26.1 -> 0.29.20
