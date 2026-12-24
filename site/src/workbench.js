@@ -360,6 +360,8 @@
       );
     });
 
+    const silkParts = [];
+
     // Zones & Rule-Area Keepouts (LAY-06)
     if (state.layers.zones) {
       BOARD.zones.forEach(function (z) {
@@ -369,8 +371,12 @@
             `<g class="pcb-hit" data-hit-kind="zone" data-hit-id="${esc(z.id)}">` +
               `<rect x="${b.x0}" y="${b.y0}" width="${b.x1 - b.x0}" height="${b.y1 - b.y0}" ` +
               `fill="url(#keepout-hatch)" stroke="var(--neon-red)" stroke-width="0.24" stroke-dasharray="0.7,0.5" />` +
-              `<text x="${b.x0 + 0.4}" y="${b.y1 - 0.45}" font-family="ui-monospace, monospace" font-size="1.0" fill="var(--neon-red)">KEEPOUT</text>` +
               `</g>`
+          );
+          silkParts.push(
+            `<text x="${((b.x0 + b.x1) / 2).toFixed(2)}" y="${(b.y0 - 0.65).toFixed(2)}" text-anchor="middle" ` +
+              `font-family="ui-monospace, monospace" font-size="1.0" font-weight="700" fill="var(--neon-red)" ` +
+              `stroke="var(--night-950)" stroke-width="0.45" stroke-linejoin="round" paint-order="stroke">KEEPOUT</text>`
           );
         }
       });
@@ -458,9 +464,29 @@
           `fill="${bodyFill}" stroke="${bodyStroke}" stroke-width="${strokeW}" ` +
           `${isBack ? 'stroke-dasharray="0.6,0.4"' : ""} />`
       );
-      parts.push(
-        `<circle cx="${x0 + 0.65}" cy="${y0 + 0.65}" r="0.24" fill="${isBack ? "var(--neon-cyan)" : "var(--neon-orange)"}" />`
-      );
+
+      // Pin-1 orientation dot for polarized / multi-pin packages, clear of copper pads
+      const hasPin1Dot = /^[UJY]/.test(fp.ref);
+      if (hasPin1Dot) {
+        let dotX = x0 + 0.65;
+        let dotY = y0 + 0.65;
+        if (fp.ref === "U2") {
+          dotX = x0 + 1.15;
+          dotY = y0 + 0.55;
+        } else if (fp.ref === "U4") {
+          dotX = x0 + 1.15;
+          dotY = y0 + 0.65;
+        } else if (fp.ref === "Y1") {
+          dotX = x0 - 0.45;
+          dotY = y0 + 0.45;
+        } else if (fp.ref === "J2") {
+          dotX = x0 + 0.55;
+          dotY = y0 + 0.65;
+        }
+        parts.push(
+          `<circle cx="${dotX.toFixed(2)}" cy="${dotY.toFixed(2)}" r="0.24" fill="${isBack ? "var(--neon-cyan)" : "var(--neon-orange)"}" />`
+        );
+      }
 
       fp.pads.forEach(function (p) {
         const padSel = selPads.has(p.name);
@@ -480,23 +506,50 @@
             `width="${p.w_mm}" height="${p.h_mm}" fill="${padFill}" stroke="${padStroke}" stroke-width="0.1" />`
         );
       });
+      parts.push(`</g>`);
 
-      const labelColor = isRefSel ? "var(--neon-cyan)" : isRefHl ? "var(--neon-orange)" : "var(--fog-200)";
-      parts.push(
-        `<text x="${fp.x_file_mm}" y="${fp.y_file_mm + 0.35}" text-anchor="middle" ` +
-          `font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="1.35" font-weight="700" fill="${labelColor}">` +
+      const labelColor = isRefSel
+        ? "var(--neon-cyan)"
+        : isRefHl
+          ? "var(--neon-orange)"
+          : isBack
+            ? "var(--neon-cyan)"
+            : "var(--fog-200)";
+
+      // Place silkscreen refdes outside small passives/connectors so bare SMD pads stay clean
+      let refX = fp.x_file_mm;
+      let refY = fp.y_file_mm + 0.38;
+      let refAnchor = "middle";
+      if (fp.ref === "C1" || fp.ref === "C2" || fp.ref === "U2") {
+        refY = y0 - 0.55;
+      } else if (fp.ref === "Y1" || fp.ref === "J2") {
+        refY = y0 - 0.65;
+      } else if (fp.ref === "C3") {
+        refX = x0 - 0.55;
+        refY = fp.y_file_mm + 0.45;
+        refAnchor = "end";
+      } else if (fp.ref === "R1") {
+        refY = y0 + fp.h_mm + 1.45;
+      } else if (fp.ref === "J1") {
+        refX = fp.x_file_mm - 0.45;
+      }
+
+      silkParts.push(
+        `<text x="${refX.toFixed(2)}" y="${refY.toFixed(2)}" text-anchor="${refAnchor}" ` +
+          `font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="1.35" font-weight="700" fill="${labelColor}" ` +
+          `stroke="var(--night-950)" stroke-width="0.45" stroke-linejoin="round" paint-order="stroke">` +
           `${esc(fp.ref)}` +
           `</text>`
       );
       if (fp.w_mm >= 4.5 && fp.h_mm >= 3.6) {
-        parts.push(
-          `<text x="${fp.x_file_mm}" y="${fp.y_file_mm + 1.75}" text-anchor="middle" ` +
-            `font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="0.92" fill="var(--fog-400)">` +
+        silkParts.push(
+          `<text x="${refX.toFixed(2)}" y="${(fp.y_file_mm + 1.75).toFixed(2)}" text-anchor="middle" ` +
+            `font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="0.92" fill="var(--fog-400)" ` +
+            `stroke="var(--night-950)" stroke-width="0.4" stroke-linejoin="round" paint-order="stroke">` +
             `${esc(fp.short_label || fp.value)}` +
             `</text>`
         );
       }
-      parts.push(`</g>`);
     });
 
     // Unrouted DRC airwires & finding markers
@@ -528,12 +581,26 @@
     // Marquee selection box (SES-08 get_selection / LAY-02 box query)
     if (cs.marquee_file_mm && !state.userSelectionActive) {
       const mq = cs.marquee_file_mm;
-      const mqColor = cs.marquee_kind === "query" ? "var(--neon-orange)" : "var(--neon-cyan)";
+      const isQuery = cs.marquee_kind === "query";
+      const mqColor = isQuery ? "var(--neon-orange)" : "var(--neon-cyan)";
+      const mqFill = isQuery ? "rgb(255 160 40 / 0.04)" : "rgb(62 224 232 / 0.05)";
       parts.push(
         `<rect x="${mq.x0}" y="${mq.y0}" width="${mq.x1 - mq.x0}" height="${mq.y1 - mq.y0}" ` +
-          `fill="rgb(62 224 232 / 0.05)" stroke="${mqColor}" stroke-width="0.28" stroke-dasharray="1.1,0.7" />`
+          `fill="${mqFill}" stroke="${mqColor}" stroke-width="0.28" stroke-dasharray="1.1,0.7" pointer-events="none" />`
       );
+      if (isQuery) {
+        silkParts.push(
+          `<text x="${(mq.x0 + 5.2).toFixed(2)}" y="${(mq.y0 + 1.45).toFixed(2)}" text-anchor="start" ` +
+            `font-family="ui-monospace, monospace" font-size="1.0" font-weight="700" fill="var(--neon-orange)" ` +
+            `stroke="var(--night-950)" stroke-width="0.45" stroke-linejoin="round" paint-order="stroke">` +
+            `QUERY BOX [${(mq.x0 - ox).toFixed(1)}..${(mq.x1 - ox).toFixed(1)}, ${(mq.y0 - oy).toFixed(1)}..${(mq.y1 - oy).toFixed(1)}] mm` +
+            `</text>`
+        );
+      }
     }
+
+    // Silkscreen text rendered in clean foreground layer
+    parts.push(`<g class="pcb-silkscreen" pointer-events="none">${silkParts.join("")}</g>`);
 
     // C-1 Frame Offset origin crosshair at (100, 50)
     parts.push(

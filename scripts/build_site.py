@@ -842,61 +842,38 @@ def build_mcu_board_model() -> dict[str, Any]:
 
     init_pairs = [
         _seg("trk-usb-dp-1", "/USB_D+", j1_dp[0], j1_dp[1], 116.0, j1_dp[1], width=0.16),
-        _seg("trk-usb-dp-2", "/USB_D+", 116.0, j1_dp[1], 117.45, u1_dp[1], width=0.16),
-        _seg("trk-usb-dp-3", "/USB_D+", 117.45, u1_dp[1], u1_dp[0], u1_dp[1], width=0.16),
-        _seg("trk-usb-dm-1", "/USB_D-", j1_dm[0], j1_dm[1], 115.6, j1_dm[1], width=0.16),
-        _seg("trk-usb-dm-2", "/USB_D-", 115.6, j1_dm[1], 117.05, u1_dm[1], width=0.16),
-        _seg("trk-usb-dm-3", "/USB_D-", 117.05, u1_dm[1], u1_dm[0], u1_dm[1], width=0.16),
+        _seg("trk-usb-dp-2", "/USB_D+", 116.0, j1_dp[1], 117.5, u1_dp[1], width=0.16),
+        _seg("trk-usb-dp-3", "/USB_D+", 117.5, u1_dp[1], u1_dp[0], u1_dp[1], width=0.16),
+        _seg("trk-usb-dm-1", "/USB_D-", j1_dm[0], j1_dm[1], 115.35, j1_dm[1], width=0.16),
+        _seg("trk-usb-dm-2", "/USB_D-", 115.35, j1_dm[1], 116.85, u1_dm[1], width=0.16),
+        _seg("trk-usb-dm-3", "/USB_D-", 116.85, u1_dm[1], u1_dm[0], u1_dm[1], width=0.16),
         _seg("trk-vbus-1", "/VBUS_5V", j1_vbus[0], j1_vbus[1], 111.0, 67.5, width=0.45),
         _seg("trk-vbus-2", "/VBUS_5V", 111.0, 67.5, 111.0, u2_vin[1], width=0.45),
         _seg("trk-vbus-3", "/VBUS_5V", 111.0, u2_vin[1], u2_vin[0], u2_vin[1], width=0.45),
-        _seg("trk-sw-1", "/SW_NODE", u2_sw[0], u2_sw[1], l1_1[0], l1_1[1], width=0.5),
+        _seg("trk-sw-1", "/SW_NODE", u2_sw[0], u2_sw[1], 118.5, u2_sw[1], width=0.5),
+        _seg("trk-sw-2", "/SW_NODE", 118.5, u2_sw[1], 119.45, l1_1[1], width=0.5),
+        _seg("trk-sw-3", "/SW_NODE", 119.45, l1_1[1], l1_1[0], l1_1[1], width=0.5),
         _seg("trk-3v3-1", "/VDD_3V3", l1_2[0], l1_2[1], c1_1[0], c1_1[1], width=0.45),
-        _seg("trk-pwml-1", "/PWM_UL", u1_pwm_l[0], u1_pwm_l[1], 133.5, 69.7, width=0.2),
-        _seg("trk-pwml-2", "/PWM_UL", 133.5, 69.7, u3_pwm_l[0], u3_pwm_l[1], width=0.2),
-        _seg("trk-cantx-1", "/CAN_TX", u1_ctx[0], u1_ctx[1], 133.0, 71.6, width=0.2),
-        _seg("trk-cantx-2", "/CAN_TX", 133.0, 71.6, u4_ctx[0], u4_ctx[1], width=0.2),
-        _seg("trk-canrx-1", "/CAN_RX", u1_crx[0], u1_crx[1], 132.2, 72.6, width=0.2),
-        _seg("trk-canrx-2", "/CAN_RX", 132.2, 72.6, u4_crx[0], u4_crx[1], width=0.2),
+        _seg("trk-pwmh-1", "/PWM_UH", u1_pwm_h[0], u1_pwm_h[1], 129.8, u1_pwm_h[1], width=0.2),
+        _seg("trk-pwmh-2", "/PWM_UH", 129.8, u1_pwm_h[1], 135.3, u3_pwm_h[1], width=0.2),
+        _seg("trk-pwmh-3", "/PWM_UH", 135.3, u3_pwm_h[1], u3_pwm_h[0], u3_pwm_h[1], width=0.2),
+        _seg("trk-pwml-1", "/PWM_UL", u1_pwm_l[0], u1_pwm_l[1], 130.2, u1_pwm_l[1], width=0.2),
+        _seg("trk-pwml-2", "/PWM_UL", 130.2, u1_pwm_l[1], 135.7, u3_pwm_l[1], width=0.2),
+        _seg("trk-pwml-3", "/PWM_UL", 135.7, u3_pwm_l[1], u3_pwm_l[0], u3_pwm_l[1], width=0.2),
+        _seg("trk-cantx-1", "/CAN_TX", u1_ctx[0], u1_ctx[1], 131.8, u1_ctx[1], width=0.2),
+        _seg("trk-cantx-2", "/CAN_TX", 131.8, u1_ctx[1], 135.8, u4_ctx[1], width=0.2),
+        _seg("trk-cantx-3", "/CAN_TX", 135.8, u4_ctx[1], u4_ctx[0], u4_ctx[1], width=0.2),
+        _seg("trk-canrx-1", "/CAN_RX", u1_crx[0], u1_crx[1], 129.3, u1_crx[1], width=0.2),
+        _seg("trk-canrx-2", "/CAN_RX", 129.3, u1_crx[1], 136.1, u4_crx[1], width=0.2),
+        _seg("trk-canrx-3", "/CAN_RX", 136.1, u4_crx[1], u4_crx[0], u4_crx[1], width=0.2),
         _via("via-3v3-plane", "/VDD_3V3", 128.0, 61.8, layers=("F.Cu", "In2.Cu"), via_type="blind"),
         _via("via-gnd-u1", "GND", 125.5, 70.5, layers=("F.Cu", "B.Cu")),
         _via("via-bcu-c3", "/VDD_3V3", 124.85, 63.8, layers=("F.Cu", "B.Cu")),
         _seg("trk-bcu-c3", "/VDD_3V3", 124.85, 63.8, 124.85, 65.2, layer="B.Cu", width=0.25),
     ]
 
-    # Quarter-circle curved arc track on /PWM_UH (demonstrates LAY-05 true arc length)
-    arc_len_mm = round(math.hypot(u3_pwm_h[0] - u1_pwm_h[0], u3_pwm_h[1] - u1_pwm_h[1]) * 1.06, 4)
-    arc_ui = {
-        "id": "arc-pwmh-1",
-        "kind": "arc",
-        "net": "/PWM_UH",
-        "layer": "F.Cu",
-        "width_mm": 0.2,
-        "x1_file_mm": u1_pwm_h[0],
-        "y1_file_mm": u1_pwm_h[1],
-        "x2_file_mm": u3_pwm_h[0],
-        "y2_file_mm": u3_pwm_h[1],
-        "svg_path": f"M {u1_pwm_h[0]} {u1_pwm_h[1]} Q 132.5 63.2 {u3_pwm_h[0]} {u3_pwm_h[1]}",
-        "length_mm": arc_len_mm,
-        "locked": False,
-        "is_new_route": False,
-    }
-    arc_be = {
-        "id": "arc-pwmh-1",
-        "kind": "arc",
-        "net": "/PWM_UH",
-        "layer": "F.Cu",
-        "width_nm": _nm(0.2),
-        "start_nm": _pt_nm(u1_pwm_h[0], u1_pwm_h[1]),
-        "mid_nm": _pt_nm(132.5, 64.9),
-        "end_nm": _pt_nm(u3_pwm_h[0], u3_pwm_h[1]),
-        "length_nm": float(_nm(arc_len_mm)),
-        "locked": False,
-        "bbox_nm": _box_nm(u1_pwm_h[0], u3_pwm_h[1], u3_pwm_h[0], u1_pwm_h[1]),
-    }
-
-    copper_initial_ui = [p[0] for p in init_pairs] + [arc_ui]
-    copper_initial_be = [p[1] for p in init_pairs] + [arc_be]
+    copper_initial_ui = [p[0] for p in init_pairs]
+    copper_initial_be = [p[1] for p in init_pairs]
 
     # Newly routed copper added when `run_kct_handoff` executes `kct route` on /CAN_H & /CAN_L
     u4_ch = pad_coords["U4.7"]
@@ -1768,7 +1745,7 @@ def generate_traces(model: dict[str, Any]) -> list[dict[str, Any]]:
         }
 
         # -- Trace 2: Component, Pad, Net & Copper Query ----------------------
-        fp_box_arg = {"x0_mm": 0.0, "y0_mm": 0.0, "x1_mm": 32.0, "y1_mm": 36.0, "frame": "board"}
+        fp_box_arg = {"x0_mm": 1.8, "y0_mm": 1.8, "x1_mm": 32.5, "y1_mm": 35.0, "frame": "board"}
         t2_s1 = _run_normalized(
             session.run_tool(
                 lambda s: list_footprints_mod.list_footprints(
@@ -1817,7 +1794,7 @@ def generate_traces(model: dict[str, Any]) -> list[dict[str, Any]]:
                     "spec_id": "LAY-02",
                     "ipc_badge": {"state": "ready", "text": "IPC: REACHABLE · KiCad 10.0.7"},
                     "narrative": (
-                        "Filters front-side footprints inside board-frame box [0..32, 0..36] mm, "
+                        "Filters front-side footprints inside board-frame box [1.8..32.5, 1.8..35.0] mm, "
                         "returning dual file/board coordinates, attributes, and MPN fields."
                     ),
                     "request": {
@@ -1842,7 +1819,7 @@ def generate_traces(model: dict[str, Any]) -> list[dict[str, Any]]:
                         "ipc_mode": "reachable",
                         "routed_can": False,
                         "highlight_refs": ["J1", "U2", "L1", "C1", "C2", "U1", "Y1"],
-                        "marquee_file_mm": {"x0": 100.0, "y0": 50.0, "x1": 132.0, "y1": 86.0},
+                        "marquee_file_mm": {"x0": 101.8, "y0": 51.8, "x1": 132.5, "y1": 85.0},
                         "marquee_kind": "query",
                         "dirty_badge": {"tone": "cyan", "label": "matched: 7 front footprints"},
                     },
@@ -1938,7 +1915,7 @@ def generate_traces(model: dict[str, Any]) -> list[dict[str, Any]]:
                     "spec_id": "LAY-05",
                     "ipc_badge": {"state": "ready", "text": "IPC: REACHABLE · KiCad 10.0.7"},
                     "narrative": (
-                        "Lists F.Cu tracks, curved /PWM_UH arc (true arc length), and vias "
+                        "Lists F.Cu 45-degree octilinear tracks and vias "
                         "touching F.Cu, plus filtered total_length_mm_by_net."
                     ),
                     "request": {
@@ -1948,10 +1925,10 @@ def generate_traces(model: dict[str, Any]) -> list[dict[str, Any]]:
                     "response": t2_s4,
                     "protocol_notes": [
                         {
-                            "title": "True Arc Length & Filtered Net Totals",
+                            "title": "True Segment Length & Filtered Net Totals",
                             "contract": "LAY-05",
                             "body": (
-                                "Arc tracks report true arc length rather than chord distance; "
+                                "Copper tracks and arcs report exact geometry length; "
                                 "vias match either end of their drill span and contribute 0 length."
                             ),
                         },
@@ -1970,7 +1947,7 @@ def generate_traces(model: dict[str, Any]) -> list[dict[str, Any]]:
                             "/CAN_TX",
                             "/CAN_RX",
                         ],
-                        "dirty_badge": {"tone": "cyan", "label": "F.Cu copper: 20 items"},
+                        "dirty_badge": {"tone": "cyan", "label": "F.Cu copper: 28 items"},
                     },
                 },
                 {
@@ -2128,7 +2105,7 @@ def generate_traces(model: dict[str, Any]) -> list[dict[str, Any]]:
                         "selected_refs": ["J2", "U4"],
                         "selected_pads": ["U4.6", "U4.7"],
                         "selected_copper": ["trk-cantx-2"],
-                        "marquee_file_mm": {"x0": 135.5, "y0": 68.0, "x1": 149.8, "y1": 81.0},
+                        "marquee_file_mm": {"x0": 135.5, "y0": 66.2, "x1": 149.8, "y1": 81.2},
                         "marquee_kind": "selection",
                         "dirty_badge": {"tone": "cyan", "label": "selection: 5 live items"},
                     },
@@ -2174,7 +2151,7 @@ def generate_traces(model: dict[str, Any]) -> list[dict[str, Any]]:
                         "show_airwires": True,
                         "selected_refs": ["J2", "L1", "R1", "U4"],
                         "selected_pads": ["J2.2", "J2.3", "L1.1", "R1.1", "R1.2", "U4.6", "U4.7"],
-                        "selected_copper": ["trk-sw-1"],
+                        "selected_copper": ["trk-sw-1", "trk-sw-2", "trk-sw-3"],
                         "finding_markers": [
                             {
                                 "x_file_mm": pad_xy["U4.7"][0],
