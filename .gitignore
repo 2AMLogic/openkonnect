@@ -105,3 +105,6 @@ build/
 *.kicad_prl
 tests/fixtures/*.kicad_pro
 tests/fixtures/*.route.json
+
+# Generated static site workbench output (scripts/build_site.py)
+site/dist/

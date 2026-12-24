@@ -47,7 +47,7 @@ markers = [
 line-length = 100
 target-version = "py310"
 src = ["src", "tests"]
-include = ["src/**/*.py", "tests/**/*.py"]
+include = ["src/**/*.py", "tests/**/*.py", "scripts/**/*.py"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "SIM"]
