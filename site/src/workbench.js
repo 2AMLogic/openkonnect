@@ -1,4 +1,4 @@
-/* 2AM Logic / openkonnect — Interactive KiCad 10 MCP & Live IPC Workbench
+/* 2AM Logic // openkonnect KiCad 10 IPC Session Bench
  * Pure client-side ES6 controller consuming build-time introspected data from
  * scripts/build_site.py (#openkonnect-data). Zero external dependencies.
  */
@@ -30,12 +30,6 @@
     userSelectedPads: new Set(),
     userSelectedCopper: new Set(),
     userSelectionActive: false,
-    capSearch: "",
-    capStatus: "all", // "all" | "live" | "specified"
-    capDomain: "ALL", // "ALL" | "SES" | "SCH" | "LAY" | "PLC" | "RTE" | "REV" | "MFG"
-    capBoundary: "all", // "all" | "ipc-live" | "file-level"
-    expandedCapIds: new Set(["SES-06"]),
-    configIdx: 0,
   };
 
   function esc(val) {
@@ -143,24 +137,27 @@
     };
   }
 
-  /* -- Simulator Chrome & Trace Controls ----------------------------------- */
+  /* -- Compact 1-Row Trace Preset Selector & Step Controls ----------------- */
 
   function renderTraceDeck() {
     const el = document.getElementById("trace-deck");
     el.innerHTML = DATA.traces
       .map(function (tr, idx) {
-        const active = idx === state.traceIdx ? " active" : "";
+        const isActive = idx === state.traceIdx;
+        const active = isActive ? " active" : "";
+        const num = String(idx + 1).padStart(2, "0");
         return (
-          `<button type="button" class="trace-btn${active}" data-trace-idx="${idx}">` +
-          `<span class="trace-index">${esc(tr.index_label)}</span>` +
+          `<button type="button" class="trace-pill${active}" role="tab" ` +
+          `aria-selected="${isActive ? "true" : "false"}" data-trace-idx="${idx}" ` +
+          `title="${esc(tr.index_label + ": " + tr.short_desc)}">` +
+          `<span class="trace-num">${num}</span>` +
           `<span class="trace-name">${esc(tr.name)}</span>` +
-          `<span class="trace-desc">${esc(tr.short_desc)}</span>` +
           `</button>`
         );
       })
       .join("");
 
-    el.querySelectorAll(".trace-btn").forEach(function (btn) {
+    el.querySelectorAll(".trace-pill").forEach(function (btn) {
       btn.addEventListener("click", function () {
         state.traceIdx = Number(btn.getAttribute("data-trace-idx"));
         state.stepIdx = 0;
@@ -209,7 +206,8 @@
     const narrEl = document.getElementById("step-narrative");
     narrEl.innerHTML =
       `<span class="tag-pill accent-orange">${esc(step.spec_id)}</span> ` +
-      `<code>${esc(step.tool)}()</code> — ${esc(step.narrative)}`;
+      `<code>${esc(step.tool)}()</code> · ${esc(step.narrative)}`;
+    narrEl.title = `${step.spec_id} ${step.tool}(): ${step.narrative}`;
 
     const dirtyPill = document.getElementById("step-dirty-pill");
     const dirtyInfo = step.canvas_state.dirty_badge || {
@@ -230,12 +228,12 @@
   function renderLayerToolbar() {
     const container = document.getElementById("layer-toggles");
     const defs = [
-      { key: "F.Cu", label: "F.Cu", color: "#ffa028" },
-      { key: "In1.Cu", label: "In1.Cu (GND)", color: "#2aa8b0" },
-      { key: "In2.Cu", label: "In2.Cu (3V3)", color: "#cc7d1a" },
-      { key: "B.Cu", label: "B.Cu", color: "#3ee0e8" },
-      { key: "zones", label: "Zones/Keepout", color: "#8d97a5" },
-      { key: "airwires", label: "DRC Airwires", color: "#ff4d4d" },
+      { key: "F.Cu", label: "F.Cu", color: "var(--neon-orange)" },
+      { key: "In1.Cu", label: "In1.Cu", color: "var(--neon-cyan-dim)" },
+      { key: "In2.Cu", label: "In2.Cu", color: "var(--neon-orange-dim)" },
+      { key: "B.Cu", label: "B.Cu", color: "var(--neon-cyan)" },
+      { key: "zones", label: "Zones", color: "var(--fog-400)" },
+      { key: "airwires", label: "Airwires", color: "var(--neon-red)" },
     ];
     container.innerHTML = defs
       .map(function (d) {
@@ -276,7 +274,6 @@
     const bw = BOARD.width_mm; // 52.0
     const bh = BOARD.height_mm; // 38.0
 
-    // SVG viewBox in file-frame mm with ruler margin around [100..152, 50..88]
     const vx0 = ox - 5.5;
     const vy0 = oy - 5.0;
     const vw = bw + 9.0;
@@ -292,22 +289,23 @@
 
     const parts = [];
 
-    // Defs for keepout hatching
     parts.push(
       `<defs>` +
         `<pattern id="keepout-hatch" width="1.4" height="1.4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">` +
-        `<line x1="0" y1="0" x2="0" y2="1.4" stroke="#ff4d4d" stroke-width="0.24" stroke-opacity="0.55" />` +
+        `<line x1="0" y1="0" x2="0" y2="1.4" stroke="var(--neon-red)" stroke-width="0.24" stroke-opacity="0.55" />` +
         `</pattern>` +
         `</defs>`
     );
 
-    // Millimeter Rulers (top X and left Y, honoring C-1 frame toggle)
-    parts.push(`<g class="svg-rulers" font-family="ui-monospace, Menlo, monospace" font-size="1.25" fill="#8d97a5">`);
+    // Millimeter Rulers honoring C-1 frame toggle
+    parts.push(
+      `<g class="svg-rulers" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="1.25" fill="var(--fog-400)">`
+    );
     for (let dx = 0; dx <= bw; dx += 10) {
       const fx = ox + dx;
       const label = state.frame === "board" ? `${dx}` : `${fx}`;
       parts.push(
-        `<line x1="${fx}" y1="${oy - 1.5}" x2="${fx}" y2="${oy - 0.5}" stroke="#8d97a5" stroke-width="0.18" />` +
+        `<line x1="${fx}" y1="${oy - 1.5}" x2="${fx}" y2="${oy - 0.5}" stroke="var(--fog-400)" stroke-width="0.18" />` +
           `<text x="${fx}" y="${oy - 2.1}" text-anchor="middle">${label}</text>`
       );
     }
@@ -315,13 +313,13 @@
       const fy = oy + dy;
       const label = state.frame === "board" ? `${dy}` : `${fy}`;
       parts.push(
-        `<line x1="${ox - 1.5}" y1="${fy}" x2="${ox - 0.5}" y2="${fy}" stroke="#8d97a5" stroke-width="0.18" />` +
+        `<line x1="${ox - 1.5}" y1="${fy}" x2="${ox - 0.5}" y2="${fy}" stroke="var(--fog-400)" stroke-width="0.18" />` +
           `<text x="${ox - 2.0}" y="${fy + 0.42}" text-anchor="end">${label}</text>`
       );
     }
     parts.push(
-      `<text x="${ox + bw}" y="${oy + bh + 2.4}" text-anchor="end" fill="#3ee0e8" font-size="1.15">` +
-        `stm32g4-motor-ctrl.kicad_pcb · 52×38 mm (${state.frame} frame)` +
+      `<text x="${ox + bw}" y="${oy + bh + 2.4}" text-anchor="end" fill="var(--neon-cyan)" font-size="1.15">` +
+        `stm32g4-motor-ctrl.kicad_pcb · 52x38 mm (${state.frame} frame)` +
         `</text>`
     );
     parts.push(`</g>`);
@@ -332,32 +330,32 @@
         return `${p.x_mm},${p.y_mm}`;
       })
       .join(" ");
-    const outlineStroke = cs.highlight_outline ? "#ffa028" : "#3ee0e8";
+    const outlineStroke = cs.highlight_outline ? "var(--neon-orange)" : "var(--neon-cyan)";
     const outlineWidth = cs.highlight_outline ? "0.52" : "0.32";
     parts.push(
-      `<polygon points="${pts}" fill="#10141b" stroke="${outlineStroke}" stroke-width="${outlineWidth}" />`
+      `<polygon points="${pts}" fill="var(--night-900)" stroke="${outlineStroke}" stroke-width="${outlineWidth}" />`
     );
 
-    // Inner plane tint when In1.Cu / In2.Cu active
+    // Inner plane boundaries when In1.Cu / In2.Cu active
     if (state.layers["In1.Cu"] && state.layers.zones) {
       parts.push(
         `<rect x="${ox + 1.4}" y="${oy + 1.4}" width="${bw - 2.8}" height="${bh - 2.8}" ` +
-          `fill="rgba(42, 168, 176, 0.05)" stroke="#2aa8b0" stroke-width="0.16" stroke-dasharray="1.0,0.8" />`
+          `fill="rgb(42 168 176 / 0.05)" stroke="var(--neon-cyan-dim)" stroke-width="0.16" stroke-dasharray="1.0,0.8" />`
       );
     }
     if (state.layers["In2.Cu"] && state.layers.zones) {
       parts.push(
         `<rect x="${ox + 2.2}" y="${oy + 2.2}" width="${bw - 4.4}" height="${bh - 4.4}" ` +
-          `fill="none" stroke="#cc7d1a" stroke-width="0.14" stroke-dasharray="0.6,1.1" opacity="0.65" />`
+          `fill="none" stroke="var(--neon-orange-dim)" stroke-width="0.14" stroke-dasharray="0.6,1.1" opacity="0.65" />`
       );
     }
 
-    // Mounting hole loops (role: "hole" in LAY-08)
+    // Mounting hole loops (LAY-08)
     BOARD.mounting_holes_file_mm.forEach(function (mh) {
       parts.push(
         `<g>` +
-          `<circle cx="${mh.x_mm}" cy="${mh.y_mm}" r="${mh.courtyard_r_mm}" fill="none" stroke="#232a36" stroke-width="0.18" />` +
-          `<circle cx="${mh.x_mm}" cy="${mh.y_mm}" r="${mh.radius_mm}" fill="#0b0e13" stroke="${outlineStroke}" stroke-width="0.26" />` +
+          `<circle cx="${mh.x_mm}" cy="${mh.y_mm}" r="${mh.courtyard_r_mm}" fill="none" stroke="var(--night-700)" stroke-width="0.18" />` +
+          `<circle cx="${mh.x_mm}" cy="${mh.y_mm}" r="${mh.radius_mm}" fill="var(--night-950)" stroke="${outlineStroke}" stroke-width="0.26" />` +
           `</g>`
       );
     });
@@ -370,8 +368,8 @@
           parts.push(
             `<g class="pcb-hit" data-hit-kind="zone" data-hit-id="${esc(z.id)}">` +
               `<rect x="${b.x0}" y="${b.y0}" width="${b.x1 - b.x0}" height="${b.y1 - b.y0}" ` +
-              `fill="url(#keepout-hatch)" stroke="#ff4d4d" stroke-width="0.24" stroke-dasharray="0.7,0.5" />` +
-              `<text x="${b.x0 + 0.4}" y="${b.y1 - 0.45}" font-family="ui-monospace, monospace" font-size="1.0" fill="#ff4d4d">KEEPOUT</text>` +
+              `fill="url(#keepout-hatch)" stroke="var(--neon-red)" stroke-width="0.24" stroke-dasharray="0.7,0.5" />` +
+              `<text x="${b.x0 + 0.4}" y="${b.y1 - 0.45}" font-family="ui-monospace, monospace" font-size="1.0" fill="var(--neon-red)">KEEPOUT</text>` +
               `</g>`
           );
         }
@@ -392,11 +390,11 @@
           return;
         }
         const isHl = hlNets.has(c.net) || selCopper.has(c.id) || (c.is_new_route && cs.routed_can);
-        const ringColor = isHl ? "#3ee0e8" : "#c6cdd6";
+        const ringColor = isHl ? "var(--neon-cyan)" : "var(--fog-200)";
         parts.push(
           `<g class="pcb-hit" data-hit-kind="via" data-hit-id="${esc(c.id)}">` +
-            `<circle cx="${c.x_file_mm}" cy="${c.y_file_mm}" r="${c.diameter_mm / 2}" fill="${ringColor}" stroke="#0b0e13" stroke-width="0.1" />` +
-            `<circle cx="${c.x_file_mm}" cy="${c.y_file_mm}" r="${c.drill_mm / 2}" fill="#0b0e13" />` +
+            `<circle cx="${c.x_file_mm}" cy="${c.y_file_mm}" r="${c.diameter_mm / 2}" fill="${ringColor}" stroke="var(--night-950)" stroke-width="0.1" />` +
+            `<circle cx="${c.x_file_mm}" cy="${c.y_file_mm}" r="${c.drill_mm / 2}" fill="var(--night-950)" />` +
             `</g>`
         );
         return;
@@ -406,9 +404,9 @@
         return;
       }
       const isNetHl = hlNets.has(c.net) || selCopper.has(c.id) || (c.is_new_route && cs.routed_can);
-      let stroke = c.layer === "B.Cu" ? "#2aa8b0" : "#cc7d1a";
+      let stroke = c.layer === "B.Cu" ? "var(--neon-cyan-dim)" : "var(--neon-orange-dim)";
       if (isNetHl) {
-        stroke = c.layer === "B.Cu" ? "#3ee0e8" : "#ffa028";
+        stroke = c.layer === "B.Cu" ? "var(--neon-cyan)" : "var(--neon-orange)";
       }
       const width = isNetHl ? Math.max(c.width_mm * 1.45, 0.36) : Math.max(c.width_mm, 0.24);
 
@@ -427,7 +425,6 @@
     });
 
     // Footprints & Pads (LAY-02, LAY-03)
-    // Draw B.Cu footprints first so F.Cu components sit cleanly on top
     const orderedFps = BOARD.footprints.slice().sort(function (a, b) {
       return a.layer === "B.Cu" && b.layer !== "B.Cu" ? -1 : 1;
     });
@@ -442,16 +439,16 @@
       const x0 = fp.x_file_mm - fp.w_mm / 2;
       const y0 = fp.y_file_mm - fp.h_mm / 2;
 
-      let bodyStroke = isBack ? "#2aa8b0" : "#556173";
-      let bodyFill = isBack ? "rgba(42, 168, 176, 0.08)" : "rgba(22, 27, 36, 0.88)";
+      let bodyStroke = isBack ? "var(--neon-cyan-dim)" : "var(--fog-400)";
+      let bodyFill = isBack ? "rgb(42 168 176 / 0.08)" : "rgb(22 27 36 / 0.88)";
       let strokeW = "0.22";
       if (isRefSel) {
-        bodyStroke = "#3ee0e8";
-        bodyFill = "rgba(62, 224, 232, 0.14)";
+        bodyStroke = "var(--neon-cyan)";
+        bodyFill = "rgb(62 224 232 / 0.14)";
         strokeW = "0.42";
       } else if (isRefHl) {
-        bodyStroke = "#ffa028";
-        bodyFill = "rgba(255, 160, 40, 0.12)";
+        bodyStroke = "var(--neon-orange)";
+        bodyFill = "rgb(255 160 40 / 0.12)";
         strokeW = "0.38";
       }
 
@@ -461,23 +458,21 @@
           `fill="${bodyFill}" stroke="${bodyStroke}" stroke-width="${strokeW}" ` +
           `${isBack ? 'stroke-dasharray="0.6,0.4"' : ""} />`
       );
-      // Pin-1 orientation dot
       parts.push(
-        `<circle cx="${x0 + 0.65}" cy="${y0 + 0.65}" r="0.24" fill="${isBack ? "#3ee0e8" : "#ffa028"}" />`
+        `<circle cx="${x0 + 0.65}" cy="${y0 + 0.65}" r="0.24" fill="${isBack ? "var(--neon-cyan)" : "var(--neon-orange)"}" />`
       );
 
-      // Pads
       fp.pads.forEach(function (p) {
         const padSel = selPads.has(p.name);
         const padHl = hlPads.has(p.name) || (p.net && hlNets.has(p.net));
-        let padFill = isBack ? "#2aa8b0" : "#d08728";
-        let padStroke = "#0b0e13";
+        let padFill = isBack ? "var(--neon-cyan-dim)" : "var(--neon-orange-dim)";
+        let padStroke = "var(--night-950)";
         if (padSel) {
-          padFill = "#3ee0e8";
-          padStroke = "#ffffff";
+          padFill = "var(--neon-cyan)";
+          padStroke = "var(--fog-200)";
         } else if (padHl) {
-          padFill = "#ffa028";
-          padStroke = "#3ee0e8";
+          padFill = "var(--neon-orange)";
+          padStroke = "var(--neon-cyan)";
         }
         parts.push(
           `<rect class="pcb-hit" data-hit-kind="pad" data-hit-pad="${esc(p.name)}" ` +
@@ -486,18 +481,17 @@
         );
       });
 
-      // Refdes & compact value label
-      const labelColor = isRefSel ? "#3ee0e8" : isRefHl ? "#ffa028" : "#c6cdd6";
+      const labelColor = isRefSel ? "var(--neon-cyan)" : isRefHl ? "var(--neon-orange)" : "var(--fog-200)";
       parts.push(
         `<text x="${fp.x_file_mm}" y="${fp.y_file_mm + 0.35}" text-anchor="middle" ` +
-          `font-family="ui-monospace, Menlo, monospace" font-size="1.35" font-weight="700" fill="${labelColor}">` +
+          `font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="1.35" font-weight="700" fill="${labelColor}">` +
           `${esc(fp.ref)}` +
           `</text>`
       );
       if (fp.w_mm >= 4.5 && fp.h_mm >= 3.6) {
         parts.push(
           `<text x="${fp.x_file_mm}" y="${fp.y_file_mm + 1.75}" text-anchor="middle" ` +
-            `font-family="ui-monospace, Menlo, monospace" font-size="0.92" fill="#8d97a5">` +
+            `font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="0.92" fill="var(--fog-400)">` +
             `${esc(fp.short_label || fp.value)}` +
             `</text>`
         );
@@ -505,14 +499,14 @@
       parts.push(`</g>`);
     });
 
-    // Unrouted DRC airwires & finding markers (Trace 3 / pre-handoff)
+    // Unrouted DRC airwires & finding markers
     if (state.layers.airwires && !cs.routed_can) {
       BOARD.airwires_unrouted.forEach(function (aw) {
         const emph = cs.show_airwires;
         parts.push(
           `<g>` +
             `<line x1="${aw.x1_file_mm}" y1="${aw.y1_file_mm}" x2="${aw.x2_file_mm}" y2="${aw.y2_file_mm}" ` +
-            `stroke="#ff4d4d" stroke-width="${emph ? "0.34" : "0.2"}" stroke-dasharray="0.8,0.55" opacity="${emph ? "0.95" : "0.55"}" />` +
+            `stroke="var(--neon-red)" stroke-width="${emph ? "0.34" : "0.2"}" stroke-dasharray="0.8,0.55" opacity="${emph ? "0.95" : "0.55"}" />` +
             `</g>`
         );
       });
@@ -520,7 +514,7 @@
 
     if (cs.finding_markers && cs.finding_markers.length > 0) {
       cs.finding_markers.forEach(function (m) {
-        const color = m.severity === "error" ? "#ff4d4d" : "#ffa028";
+        const color = m.severity === "error" ? "var(--neon-red)" : "var(--neon-orange)";
         parts.push(
           `<g>` +
             `<circle cx="${m.x_file_mm}" cy="${m.y_file_mm}" r="1.45" fill="none" stroke="${color}" stroke-width="0.28" />` +
@@ -534,19 +528,19 @@
     // Marquee selection box (SES-08 get_selection / LAY-02 box query)
     if (cs.marquee_file_mm && !state.userSelectionActive) {
       const mq = cs.marquee_file_mm;
-      const mqColor = cs.marquee_kind === "query" ? "#ffa028" : "#3ee0e8";
+      const mqColor = cs.marquee_kind === "query" ? "var(--neon-orange)" : "var(--neon-cyan)";
       parts.push(
         `<rect x="${mq.x0}" y="${mq.y0}" width="${mq.x1 - mq.x0}" height="${mq.y1 - mq.y0}" ` +
-          `fill="rgba(62, 224, 232, 0.05)" stroke="${mqColor}" stroke-width="0.28" stroke-dasharray="1.1,0.7" />`
+          `fill="rgb(62 224 232 / 0.05)" stroke="${mqColor}" stroke-width="0.28" stroke-dasharray="1.1,0.7" />`
       );
     }
 
     // C-1 Frame Offset origin crosshair at (100, 50)
     parts.push(
       `<g>` +
-        `<circle cx="${ox}" cy="${oy}" r="0.7" fill="none" stroke="#ffa028" stroke-width="0.2" />` +
-        `<line x1="${ox - 1.1}" y1="${oy}" x2="${ox + 1.1}" y2="${oy}" stroke="#ffa028" stroke-width="0.2" />` +
-        `<line x1="${ox}" y1="${oy - 1.1}" x2="${ox}" y2="${oy + 1.1}" stroke="#ffa028" stroke-width="0.2" />` +
+        `<circle cx="${ox}" cy="${oy}" r="0.7" fill="none" stroke="var(--neon-orange)" stroke-width="0.2" />` +
+        `<line x1="${ox - 1.1}" y1="${oy}" x2="${ox + 1.1}" y2="${oy}" stroke="var(--neon-orange)" stroke-width="0.2" />` +
+        `<line x1="${ox}" y1="${oy - 1.1}" x2="${ox}" y2="${oy + 1.1}" stroke="var(--neon-orange)" stroke-width="0.2" />` +
         `</g>`
     );
 
@@ -630,13 +624,13 @@
 
     if (!state.inspected) {
       const defRef = (sel.refs && sel.refs[0]) || "U1";
-      const fp = BOARD.footprints.find(function (f) {
-        return f.ref === defRef;
-      }) || BOARD.footprints[0];
+      const fp =
+        BOARD.footprints.find(function (f) {
+          return f.ref === defRef;
+        }) || BOARD.footprints[0];
       objEl.innerHTML =
-        `<div><strong class="val-orange">${esc(fp.ref)}</strong> · <code>${esc(fp.value)}</code> (${esc(fp.layer)}, ${fp.pads.length} pads, locked: ${fp.locked})</div>` +
-        `<div>lib: <code>${esc(fp.library_id)}</code></div>` +
-        `<div>pos: <code>${esc(fmtCoord(fp.x_file_mm, fp.y_file_mm))}</code> · click any pad/footprint/track to inspect</div>`;
+        `<div><strong class="val-orange">${esc(fp.ref)}</strong> · <code>${esc(fp.value)}</code> (${esc(fp.layer)}, ${fp.pads.length} pads)</div>` +
+        `<div>pos: <code>${esc(fmtCoord(fp.x_file_mm, fp.y_file_mm))}</code> · click item on PCB</div>`;
     } else if (state.inspected.kind === "footprint") {
       const fp = BOARD.footprints.find(function (f) {
         return f.ref === state.inspected.key;
@@ -652,9 +646,8 @@
           )
         );
         objEl.innerHTML =
-          `<div><strong class="val-orange">${esc(fp.ref)}</strong> · <code>${esc(fp.value)}</code> (${esc(fp.layer)}, side: ${esc(fp.side)}, locked: ${fp.locked})</div>` +
-          `<div>pos: <code>${esc(fmtCoord(fp.x_file_mm, fp.y_file_mm))}</code> · lib: <code>${esc(fp.library_id)}</code></div>` +
-          `<div>nets (${nets.length}): <code>${esc(nets.join(", "))}</code></div>`;
+          `<div><strong class="val-orange">${esc(fp.ref)}</strong> · <code>${esc(fp.value)}</code> (${esc(fp.layer)}, locked: ${fp.locked})</div>` +
+          `<div>pos: <code>${esc(fmtCoord(fp.x_file_mm, fp.y_file_mm))}</code> · nets (${nets.length}): <code>${esc(nets.slice(0, 4).join(", "))}</code></div>`;
       }
     } else if (state.inspected.kind === "pad") {
       let foundPad = null;
@@ -667,9 +660,8 @@
       });
       if (foundPad) {
         objEl.innerHTML =
-          `<div><strong class="val-cyan">${esc(foundPad.name)}</strong> · shape: <code>${esc(foundPad.shape)}</code> (${foundPad.w_mm}×${foundPad.h_mm} mm)</div>` +
-          `<div>net: <code>${esc(foundPad.net || "null (unconnected)")}</code> · layers: <code>${esc(foundPad.layers.join(", "))}</code></div>` +
-          `<div>pos: <code>${esc(fmtCoord(foundPad.x_file_mm, foundPad.y_file_mm))}</code></div>`;
+          `<div><strong class="val-cyan">${esc(foundPad.name)}</strong> · net: <code>${esc(foundPad.net || "null")}</code> (${foundPad.w_mm}x${foundPad.h_mm} mm)</div>` +
+          `<div>pos: <code>${esc(fmtCoord(foundPad.x_file_mm, foundPad.y_file_mm))}</code> · layers: <code>${esc(foundPad.layers.join(", "))}</code></div>`;
       }
     } else if (state.inspected.kind === "zone") {
       const z = BOARD.zones.find(function (item) {
@@ -677,8 +669,7 @@
       });
       if (z) {
         objEl.innerHTML =
-          `<div><strong class="val-red">${esc(z.id)}</strong> (session-scoped · <code>no_file_reference: true</code>)</div>` +
-          `<div>kind: <code>${esc(z.kind)}</code> · layers: <code>${esc(z.layers.join(", "))}</code></div>` +
+          `<div><strong class="val-red">${esc(z.id)}</strong> · kind: <code>${esc(z.kind)}</code> (${esc(z.layers.join(", "))})</div>` +
           `<div>keepouts: <code>copper: true, vias: true</code> (under L1 switching node)</div>`;
       }
     } else {
@@ -691,16 +682,14 @@
         const ptY = c.kind === "via" ? c.y_file_mm : c.y1_file_mm;
         const detail =
           c.kind === "via"
-            ? `span: ${c.layers.join("→")} · Ø${c.diameter_mm}/${c.drill_mm}mm (${c.via_type})`
-            : `layer: ${c.layer} · width: ${c.width_mm}mm · len: ${c.length_mm}mm`;
+            ? `${c.layers.join("->")} · d=${c.diameter_mm}/${c.drill_mm}mm`
+            : `${c.layer} · w=${c.width_mm}mm · len=${c.length_mm}mm`;
         objEl.innerHTML =
-          `<div><strong class="val-cyan">${esc(c.id)}</strong> (${esc(c.kind)} · <code>no_file_reference: true</code>)</div>` +
-          `<div>net: <code>${esc(c.net || "null")}</code> · ${esc(detail)}</div>` +
-          `<div>anchor: <code>${esc(fmtCoord(ptX, ptY))}</code></div>`;
+          `<div><strong class="val-cyan">${esc(c.id)}</strong> · net: <code>${esc(c.net || "null")}</code></div>` +
+          `<div>${esc(detail)} · <code>${esc(fmtCoord(ptX, ptY))}</code></div>`;
       }
     }
 
-    // Selection summary (SES-08 get_selection shape)
     const netsSet = new Set();
     BOARD.footprints.forEach(function (fp) {
       fp.pads.forEach(function (p) {
@@ -714,15 +703,13 @@
         netsSet.add(c.net);
       }
     });
-    const modeTag =
-      sel.source === "interactive_click" ? "interactive canvas selection" : "synced from trace step";
+    const modeTag = sel.source === "interactive_click" ? "canvas click" : "trace step";
     selEl.innerHTML =
-      `<div>mode: <code>${esc(modeTag)}</code> · footprints: <code>[${esc(sel.refs.join(", "))}]</code></div>` +
-      `<div>pads: <code>[${esc(sel.pads.join(", "))}]</code> · other ids: <code>[${esc(sel.copper.join(", "))}]</code></div>` +
-      `<div>nets: <code>[${esc(Array.from(netsSet).sort().join(", "))}]</code></div>`;
+      `<div>refs: <code>[${esc(sel.refs.join(", "))}]</code> · pads: <code>[${esc(sel.pads.join(", "))}]</code></div>` +
+      `<div>nets: <code>[${esc(Array.from(netsSet).sort().join(", "))}]</code> (${esc(modeTag)})</div>`;
   }
 
-  /* -- Right Column: MCP Wire JSON / Protocol / Schema --------------------- */
+  /* -- Right Column: MCP Wire JSON / Handoff & Token Guard / Tool Schema --- */
 
   function renderWireColumn() {
     const step = currentStep();
@@ -798,7 +785,7 @@
         : { tool: step.tool };
       pane.innerHTML =
         `<div class="wire-sublabel"><span>Introspected FastMCP Tool Registration (src/openkonnect/server.py)</span><span>${esc(step.tool)}</span></div>` +
-        `<pre class="code-pane" style="max-height:485px">${syntaxHighlightJson(schemaObj)}</pre>`;
+        `<pre class="code-pane schema-pane">${syntaxHighlightJson(schemaObj)}</pre>`;
     }
   }
 
@@ -810,253 +797,7 @@
     renderWireColumn();
   }
 
-  /* -- Searchable Capability Matrix ---------------------------------------- */
-
-  function matchesCapability(cap) {
-    if (state.capStatus !== "all" && cap.status !== state.capStatus) {
-      return false;
-    }
-    if (state.capDomain !== "ALL" && cap.domain !== state.capDomain) {
-      return false;
-    }
-    if (state.capBoundary !== "all" && cap.boundary !== state.capBoundary) {
-      return false;
-    }
-    if (state.capSearch) {
-      const q = state.capSearch.toLowerCase();
-      const hay = [
-        cap.id,
-        cap.title,
-        (cap.tools || []).join(" "),
-        cap.status_label,
-        cap.sub_status || "",
-        cap.boundary,
-        cap.purpose,
-        cap.inputs,
-        cap.outputs,
-        cap.failure_modes,
-        cap.kicad_tools,
-        cap.kicad_version,
-      ]
-        .join(" ")
-        .toLowerCase();
-      if (!hay.includes(q)) {
-        return false;
-      }
-    }
-    return true;
-  }
-
-  function renderCapabilityFilters() {
-    const statusEl = document.getElementById("cap-status-filters");
-    const statusDefs = [
-      { key: "all", label: `All (${DATA.capabilities.length})` },
-      { key: "live", label: `Live in Phase 0 (${DATA.counts.spec_live_entries})` },
-      { key: "specified", label: `Specified (${DATA.counts.spec_specified_entries})` },
-    ];
-    statusEl.innerHTML = statusDefs
-      .map(function (d) {
-        const cls = state.capStatus === d.key ? "btn btn-cyan active" : "btn";
-        return `<button type="button" class="${cls}" data-cap-status="${d.key}">${esc(d.label)}</button>`;
-      })
-      .join("");
-    statusEl.querySelectorAll("button").forEach(function (btn) {
-      btn.addEventListener("click", function () {
-        state.capStatus = btn.getAttribute("data-cap-status");
-        renderCapabilitySection();
-      });
-    });
-
-    const domains = ["ALL", "SES", "SCH", "LAY", "PLC", "RTE", "REV", "MFG"];
-    const domainEl = document.getElementById("cap-domain-filters");
-    domainEl.innerHTML = domains
-      .map(function (dom) {
-        const count =
-          dom === "ALL"
-            ? DATA.capabilities.length
-            : DATA.capabilities.filter(function (c) {
-                return c.domain === dom;
-              }).length;
-        const cls = state.capDomain === dom ? "btn active" : "btn";
-        const label = dom === "ALL" ? "All Domains" : `${dom} (${count})`;
-        return `<button type="button" class="${cls}" data-cap-domain="${dom}">${esc(label)}</button>`;
-      })
-      .join("");
-    domainEl.querySelectorAll("button").forEach(function (btn) {
-      btn.addEventListener("click", function () {
-        state.capDomain = btn.getAttribute("data-cap-domain");
-        renderCapabilitySection();
-      });
-    });
-
-    const boundaryEl = document.getElementById("cap-boundary-filters");
-    const ipcCount = DATA.capabilities.filter(function (c) {
-      return c.boundary === "ipc-live";
-    }).length;
-    const fileCount = DATA.capabilities.filter(function (c) {
-      return c.boundary === "file-level";
-    }).length;
-    const bDefs = [
-      { key: "all", label: "All Boundaries" },
-      { key: "ipc-live", label: `ipc-live (${ipcCount})` },
-      { key: "file-level", label: `file-level (${fileCount})` },
-    ];
-    boundaryEl.innerHTML = bDefs
-      .map(function (d) {
-        const cls = state.capBoundary === d.key ? "btn active" : "btn";
-        return `<button type="button" class="${cls}" data-cap-boundary="${d.key}">${esc(d.label)}</button>`;
-      })
-      .join("");
-    boundaryEl.querySelectorAll("button").forEach(function (btn) {
-      btn.addEventListener("click", function () {
-        state.capBoundary = btn.getAttribute("data-cap-boundary");
-        renderCapabilitySection();
-      });
-    });
-  }
-
-  function renderCapabilityTable() {
-    const filtered = DATA.capabilities.filter(matchesCapability);
-    document.getElementById("cap-result-count").textContent =
-      `Showing ${filtered.length} of ${DATA.capabilities.length} spec entries`;
-
-    const tbody = document.getElementById("cap-tbody");
-    if (filtered.length === 0) {
-      tbody.innerHTML =
-        `<tr><td colspan="6" class="mono" style="color:var(--fog-400);padding:18px 14px;">` +
-        `No capability entries match the active filters.` +
-        `</td></tr>`;
-      return;
-    }
-
-    const rows = [];
-    filtered.forEach(function (cap) {
-      const expanded = state.expandedCapIds.has(cap.id);
-      const statusBadge =
-        cap.status === "live"
-          ? `<span class="tag-pill accent-cyan">Live in Phase 0</span>`
-          : `<span class="tag-pill">${esc(cap.status_label)}</span>`;
-      const subBadge = cap.sub_status
-        ? ` <span class="tag-pill ${cap.sub_status === "Out of scope" ? "accent-red" : "accent-orange"}">${esc(cap.sub_status)}</span>`
-        : "";
-      const boundaryBadge =
-        cap.boundary === "ipc-live"
-          ? `<span class="tag-pill accent-orange">ipc-live</span>`
-          : `<span class="tag-pill">file-level</span>`;
-
-      const toolLabel =
-        cap.tools && cap.tools.length > 0 ? cap.tools.join(", ") : cap.clean_title;
-
-      const shortKicad =
-        cap.kicad_version && cap.kicad_version.length > 34
-          ? `${cap.kicad_version.slice(0, 32)}…`
-          : cap.kicad_version;
-
-      rows.push(
-        `<tr class="cap-row${expanded ? " expanded" : ""}" data-cap-id="${esc(cap.id)}">` +
-          `<td class="cap-id">${expanded ? "▾" : "▸"} ${esc(cap.id)}</td>` +
-          `<td class="cap-tool">${esc(toolLabel)}</td>` +
-          `<td>${statusBadge}${subBadge}</td>` +
-          `<td>${boundaryBadge}</td>` +
-          `<td class="cap-kicad-ver" title="${esc(cap.kicad_version)}">${esc(shortKicad)}</td>` +
-          `<td>${esc(cap.purpose)}</td>` +
-          `</tr>`
-      );
-
-      if (expanded) {
-        let liveSchemaCard = "";
-        if (cap.mcp_tool) {
-          const props = (cap.mcp_tool.input_schema && cap.mcp_tool.input_schema.properties) || {};
-          const req = new Set((cap.mcp_tool.input_schema && cap.mcp_tool.input_schema.required) || []);
-          const paramLines = Object.keys(props).map(function (pName) {
-            const p = props[pName];
-            const reqTag = req.has(pName) ? "required" : `default=${JSON.stringify(p.default ?? null)}`;
-            return `${pName} (${reqTag})`;
-          });
-          const ann = cap.mcp_tool.annotations || {};
-          liveSchemaCard =
-            `<div class="cap-detail-card">` +
-            `<h4>Registered Phase 0 MCP Schema (server.py)</h4>` +
-            `<p class="mono">tool: <strong>${esc(cap.mcp_tool.name)}</strong> · readOnly=${ann.readOnlyHint} · destructive=${ann.destructiveHint}</p>` +
-            `<p class="mono" style="margin-top:5px;color:var(--neon-orange)">args: ${esc(paramLines.length ? paramLines.join(", ") : "(none)")}</p>` +
-            `<p style="margin-top:6px;color:var(--fog-400)">${esc(cap.mcp_tool.description)}</p>` +
-            `</div>`;
-        }
-
-        rows.push(
-          `<tr class="cap-detail-row">` +
-            `<td colspan="6">` +
-            `<div class="cap-detail-grid">` +
-            liveSchemaCard +
-            `<div class="cap-detail-card">` +
-            `<h4>Inputs (${esc(cap.id)})</h4>` +
-            `<p>${esc(cap.inputs || "None specified (contract or deferred entry).")}</p>` +
-            `</div>` +
-            `<div class="cap-detail-card">` +
-            `<h4>Outputs & Provenance</h4>` +
-            `<p>${esc(cap.outputs || cap.contract || "See purpose and notes.")}</p>` +
-            `</div>` +
-            `<div class="cap-detail-card">` +
-            `<h4>Failure Modes & C-3 Error Contracts</h4>` +
-            `<p>${esc(cap.failure_modes || "Enforces shared C-3 structured errors & C-4 time bounds.")}</p>` +
-            `</div>` +
-            `<div class="cap-detail-card">` +
-            `<h4>kicad-tools Boundary & KiCad Notes</h4>` +
-            `<p><strong>Class:</strong> ${esc(cap.raw_class)} (${esc(cap.boundary)}) · <strong>KiCad:</strong> ${esc(cap.kicad_version)} · <strong>kicad-tools:</strong> ${esc(cap.kicad_tools)}</p>` +
-            (cap.notes ? `<p style="margin-top:6px;color:var(--fog-400)">${esc(cap.notes)}</p>` : "") +
-            (cap.sources ? `<p class="mono" style="margin-top:6px;font-size:11px;color:var(--fog-400)">Sources: ${esc(cap.sources)} · From: ${esc(cap.from_ref)}</p>` : "") +
-            `</div>` +
-            `</div>` +
-            `</td>` +
-            `</tr>`
-        );
-      }
-    });
-
-    tbody.innerHTML = rows.join("");
-    tbody.querySelectorAll(".cap-row").forEach(function (tr) {
-      tr.addEventListener("click", function () {
-        const id = tr.getAttribute("data-cap-id");
-        if (state.expandedCapIds.has(id)) {
-          state.expandedCapIds.delete(id);
-        } else {
-          state.expandedCapIds.add(id);
-        }
-        renderCapabilityTable();
-      });
-    });
-  }
-
-  function renderCapabilitySection() {
-    renderCapabilityFilters();
-    renderCapabilityTable();
-  }
-
-  /* -- Quickstart MCP Client Config Copy Box ------------------------------- */
-
-  function renderConfigBox() {
-    const tabsEl = document.getElementById("mcp-config-tabs");
-    const cfg = DATA.mcp_configs[state.configIdx];
-
-    tabsEl.innerHTML = DATA.mcp_configs
-      .map(function (c, idx) {
-        const active = idx === state.configIdx ? " active" : "";
-        return `<button type="button" class="tab-btn${active}" data-cfg-idx="${idx}">${esc(c.label)}</button>`;
-      })
-      .join("");
-
-    tabsEl.querySelectorAll(".tab-btn").forEach(function (btn) {
-      btn.addEventListener("click", function () {
-        state.configIdx = Number(btn.getAttribute("data-cfg-idx"));
-        renderConfigBox();
-      });
-    });
-
-    document.getElementById("mcp-config-note").textContent = cfg.note;
-    document.getElementById("mcp-config-pre").textContent = cfg.code;
-  }
-
-  /* -- Top-Level Event Wiring ---------------------------------------------- */
+  /* -- Event Wiring -------------------------------------------------------- */
 
   function init() {
     document.getElementById("btn-step-prev").addEventListener("click", function () {
@@ -1124,21 +865,7 @@
       copyText(payload, copyWireBtn, "Copy JSON");
     });
 
-    const searchInput = document.getElementById("cap-search");
-    searchInput.addEventListener("input", function () {
-      state.capSearch = searchInput.value.trim();
-      renderCapabilityTable();
-    });
-
-    const copyCfgBtn = document.getElementById("btn-copy-config");
-    copyCfgBtn.addEventListener("click", function () {
-      const cfg = DATA.mcp_configs[state.configIdx];
-      copyText(cfg.code, copyCfgBtn, "Copy Config");
-    });
-
     renderSimulator();
-    renderCapabilitySection();
-    renderConfigBox();
   }
 
   init();

@@ -3,147 +3,85 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>openkonnect — KiCad 10 MCP &amp; Live IPC Session Workbench | 2AM Logic</title>
-  <meta name="description" content="MIT-licensed, clean-room Python MCP server driving a live running KiCad 10 PCB editor over its UNIX socket IPC API, paired with kicad-tools for C++ routing and two-engine DRC." />
-  <meta property="og:title" content="openkonnect — KiCad 10 MCP &amp; Live IPC Session Workbench" />
-  <meta property="og:description" content="Interactive KiCad 10 IPC session simulator, 4-layer PCB inspector, safe kct handoff protocol, and 68-entry capability matrix." />
+  <title>openkonnect // KiCad 10 IPC Session Bench | 2AM Logic</title>
+  <meta name="description" content="MIT-licensed, clean-room Python MCP server driving a live running KiCad 10 PCB editor over its UNIX socket IPC API, paired with kicad-tools for guarded C++ routing and two-engine DRC." />
+  <meta property="og:title" content="openkonnect // KiCad 10 IPC Session Bench" />
+  <meta property="og:description" content="Interactive KiCad 10 UNIX IPC session bench, 4-layer PCB inspector, and guarded kct handoff trace explorer." />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://openkonnect.2amlogic.com/" />
   <meta name="theme-color" content="#0b0e13" />
+  <link rel="icon" type="image/webp" href="./assets/brand/2am.webp" />
   <link rel="stylesheet" href="assets/styles.css" />
 </head>
 <body>
-  <div class="shell">
+  <div class="bench-app">
     <header class="topbar">
       <div class="brand-cluster">
+        <a class="owl-sign" href="https://2amlogic.com" aria-label="2AM Logic">
+          <span class="owl-stack" aria-hidden="true">
+            <img src="./assets/brand/owl-hero.webp" alt="" class="owl-layer" />
+            <img src="./assets/brand/owl-hero-blink.webp" alt="" class="owl-layer owl-off" />
+          </span>
+        </a>
         <a class="brand-wordmark" href="https://2amlogic.com">2AM LOGIC</a>
-        <span class="brand-sep">/</span>
-        <span class="artifact-title">openkonnect</span>
-        <span class="tag-pill accent-orange">v{{VERSION}}</span>
-        <span class="tag-pill accent-cyan">MIT · CLEAN-ROOM</span>
-        <span class="tag-pill">KICAD 10 IPC · MCP</span>
+        <span class="brand-sep">//</span>
+        <span class="instrument-id">openkonnect</span>
+        <span class="instrument-tag">KICAD 10 IPC BENCH</span>
       </div>
       <div class="topbar-right">
-        <div class="ipc-badge" id="ipc-status-badge" data-state="ready">
+        <span class="status-pill ipc-badge" id="ipc-status-badge" data-state="ready">
           <span class="ipc-dot"></span>
           <span id="ipc-status-text">IPC: REACHABLE · KiCad 10.0.7</span>
-        </div>
-        <a class="nav-link" href="#simulator">Workbench</a>
-        <a class="nav-link" href="#capabilities">Capabilities ({{SPEC_ENTRIES_COUNT}})</a>
-        <a class="nav-link" href="#quickstart">Quickstart</a>
-        <a class="nav-link" href="https://kicad-tools.org">kicad-tools.org</a>
-        <a class="nav-link" href="https://pcba-bench.2amlogic.com">pcba-bench</a>
-        <a class="nav-link" href="https://github.com/2AMLogic/openkonnect">GitHub</a>
+        </span>
+        <a class="gh-link" href="https://github.com/2AMLogic/openkonnect" target="_blank" rel="noreferrer">GitHub ↗</a>
       </div>
     </header>
 
-    <section class="hero">
-      <div>
-        <h1 class="hero-headline">
-          Drive a live <span class="hl-mono">KiCad 10</span> PCB editor over UNIX socket IPC from any <span class="hl-cyan">MCP</span> agent.
-        </h1>
-        <p class="hero-copy">
-          <code>openkonnect</code> is an MIT-licensed, clean-room Python MCP server built on KiCad's official
-          <code>kicad-python</code> (<code>kipy</code>) IPC bindings — zero <code>pcbnew</code> SWIG bindings, zero GUI automation.
-          It owns the live editor session, dual-frame board inspection, selection sync, and the guarded
-          <code>run_kct_handoff</code> protocol that pairs a running editor with
-          <a href="https://kicad-tools.org"><code>kicad-tools</code></a> (<code>kct</code>) for offline file compute, C++ routing, and two-engine DRC sign-off.
-        </p>
-        <div class="capability-strip">
-          <span class="tag-pill accent-cyan">Phase 0 Live: {{LIVE_TOOLS_COUNT}} Registered MCP Tools</span>
-          <span class="tag-pill accent-orange">{{SPEC_ENTRIES_COUNT}} Clean-Room Spec Entries</span>
-          <span class="tag-pill">UNIX Socket IPC (kipy 0.8)</span>
-          <span class="tag-pill">C-1 Dual Coordinate Frames</span>
-          <span class="tag-pill">SES-06 Snapshot Handoff Guard</span>
-          <span class="tag-pill">C-3 Structured Failures</span>
-        </div>
-      </div>
-      <aside class="phase-callout" aria-label="Phase 0 Status">
-        <div class="phase-callout-title">Truthful Project Status · Phase 0 Bootstrap</div>
-        <p>
-          <strong>Implemented &amp; unit-tested today ({{LIVE_TOOLS_COUNT}} MCP tools):</strong> live read-only session &amp;
-          4-layer board inspection (<code>SES-01</code>, <code>SES-02</code>, <code>LAY-01</code>–<code>LAY-08</code>),
-          bidirectional selection/finding sync (<code>get_selection</code>, <code>show_findings</code>), and the
-          7-step save/handoff/reload protocol (<code>save_before_external_write</code>, <code>sync_from_disk</code>,
-          <code>run_kct_handoff</code>).
-        </p>
-        <p class="muted">
-          <strong>Specified in <code>spec/capabilities.md</code> ({{SPEC_SPECIFIED_COUNT}} entries):</strong>
-          Phase 1 snapshot/diff/rules + Phase 2–6 undoable IPC layout mutations, placement/routing proposals,
-          two-engine review sign-off, and manufacturing exports. Live schematic IPC awaits KiCad 11.
-        </p>
-      </aside>
-    </section>
+    <div class="readout-strip" aria-label="Session bench telemetry">
+      <span><strong class="val-orange">v{{VERSION}}</strong></span>
+      <span class="sep">·</span>
+      <span><strong class="val-cyan">{{LIVE_TOOLS_COUNT}}</strong> LIVE MCP TOOLS</span>
+      <span class="sep">·</span>
+      <span>KIPY 0.8 UNIX SOCKET IPC</span>
+      <span class="sep">·</span>
+      <span>BOARD <strong>stm32g4-motor-ctrl.kicad_pcb</strong> (4L · 52x38 MM)</span>
+      <span class="sep">·</span>
+      <span><strong>{{KCT_ALLOW_COUNT}}</strong> KCT HANDOFF CMDS</span>
+      <span class="sep">·</span>
+      <span><strong>{{ERROR_CODES_COUNT}}</strong> C-3 CODES</span>
+      <span class="sep">·</span>
+      <span>C-4 <strong>{{TIMEOUT_S}}S</strong> CALL BOUND</span>
+    </div>
 
-    <section class="kpi-grid" aria-label="Introspected Build Telemetry">
-      <div class="kpi-card cyan">
-        <span class="kpi-label">Phase 0 Live Tools</span>
-        <span class="kpi-value val-cyan">{{LIVE_TOOLS_COUNT}}</span>
-        <span class="kpi-sub">introspected from server.py</span>
-      </div>
-      <div class="kpi-card orange">
-        <span class="kpi-label">Capability Spec</span>
-        <span class="kpi-value val-orange">{{SPEC_ENTRIES_COUNT}}</span>
-        <span class="kpi-sub">SES · SCH · LAY · PLC · RTE · REV · MFG</span>
-      </div>
-      <div class="kpi-card">
-        <span class="kpi-label">IPC Client Layer</span>
-        <span class="kpi-value">kipy 0.8</span>
-        <span class="kpi-sub">official MIT protobuf IPC</span>
-      </div>
-      <div class="kpi-card">
-        <span class="kpi-label">kct Allow-List</span>
-        <span class="kpi-value">{{KCT_ALLOW_COUNT}} cmds</span>
-        <span class="kpi-sub">guarded SES-06 write handoff</span>
-      </div>
-      <div class="kpi-card">
-        <span class="kpi-label">Error Contract</span>
-        <span class="kpi-value">{{ERROR_CODES_COUNT}} codes</span>
-        <span class="kpi-sub">C-3 data · C-4 {{TIMEOUT_S}}s call bound</span>
-      </div>
-      <div class="kpi-card">
-        <span class="kpi-label">Provenance</span>
-        <span class="kpi-value val-cyan">MIT</span>
-        <span class="kpi-sub">two-role CLEANROOM.md</span>
-      </div>
-    </section>
-
-    <!-- 1. Interactive MCP <-> KiCad 10 IPC Session Simulator & Board Inspector -->
-    <section class="section-block" id="simulator">
-      <div class="section-head">
-        <h2 class="section-title">01 // Interactive MCP ↔ KiCad 10 IPC Session Simulator &amp; 4L Board Inspector</h2>
-        <span class="section-sub">Traces generated at build time by executing src/openkonnect/ tools against stm32g4-motor-ctrl.kicad_pcb</span>
-      </div>
-
-      <div class="panel">
-        <div class="trace-grid" id="trace-deck" role="tablist" aria-label="Live Session Traces"></div>
+    <main class="bench-main" id="simulator">
+      <div class="panel bench-panel">
+        <div class="trace-bar" id="trace-deck" role="tablist" aria-label="Live IPC Session Traces"></div>
 
         <div class="step-bar">
-          <div class="step-pills" id="step-pills"></div>
-          <div class="step-nav">
-            <button type="button" class="btn" id="btn-step-prev">← Prev Step</button>
-            <button type="button" class="btn btn-orange" id="btn-step-next">Next Step →</button>
+          <div class="step-controls">
+            <button type="button" class="btn" id="btn-step-prev">&larr; Prev</button>
+            <div class="step-pills" id="step-pills"></div>
+            <button type="button" class="btn btn-orange" id="btn-step-next">Next &rarr;</button>
           </div>
+          <span class="tag-pill accent-orange" id="step-dirty-pill">dirty: "unknown"</span>
         </div>
 
         <div class="step-narrative-bar">
           <div class="step-narrative-text" id="step-narrative"></div>
-          <span class="tag-pill accent-orange" id="step-dirty-pill">dirty: "unknown"</span>
         </div>
 
         <div class="workbench-split">
-          <!-- Left: Interactive SVG PCB Viewport -->
           <div class="pcb-column">
             <div class="pcb-toolbar">
               <div class="layer-toggles" id="layer-toggles"></div>
-              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <div class="pcb-actions">
                 <button type="button" class="btn" id="btn-frame-toggle">C-1 Frame: board (0, 0)</button>
-                <button type="button" class="btn" id="btn-clear-sel">Reset Selection</button>
+                <button type="button" class="btn" id="btn-clear-sel">Reset</button>
               </div>
             </div>
 
             <div class="pcb-viewport-wrap">
-              <svg class="pcb-svg" id="pcb-svg" role="img" aria-label="Interactive 4-layer STM32G4 KiCad 10 PCB canvas"></svg>
+              <svg class="pcb-svg" id="pcb-svg" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Interactive 4-layer STM32G4 KiCad 10 PCB canvas"></svg>
               <div class="pcb-diagnostic-overlay" id="pcb-diag-overlay" hidden>
                 <div class="diag-code" id="pcb-diag-code"></div>
                 <h3 class="diag-title" id="pcb-diag-title"></h3>
@@ -153,33 +91,32 @@
 
             <div class="pcb-legend-bar">
               <div class="legend-group">
-                <span class="legend-item"><span class="layer-swatch" style="background:#ffa028"></span>F.Cu / Active</span>
-                <span class="legend-item"><span class="layer-swatch" style="background:#3ee0e8"></span>B.Cu / Selected</span>
-                <span class="legend-item"><span class="layer-swatch" style="background:#ff4d4d"></span>Unrouted / Keepout</span>
-                <span class="legend-item">⊕ C-1 Origin (100, 50) mm</span>
+                <span class="legend-item"><span class="layer-swatch swatch-orange"></span>F.Cu / Active</span>
+                <span class="legend-item"><span class="layer-swatch swatch-cyan"></span>B.Cu / Selected</span>
+                <span class="legend-item"><span class="layer-swatch swatch-red"></span>Unrouted / Keepout</span>
+                <span class="legend-item">+ C-1 Origin (100, 50) mm</span>
               </div>
               <span id="pcb-cursor-readout">cursor: (0.00, 0.00) mm [board]</span>
             </div>
 
             <div class="pcb-inspector">
               <div class="inspector-box">
-                <span class="inspector-label">Live IPC Item Inspector (Click Footprint / Pad / Copper)</span>
+                <span class="inspector-label">Clicked Footprint / Pad / Copper</span>
                 <div class="inspector-kv" id="pcb-object-inspector"></div>
               </div>
               <div class="inspector-box">
-                <span class="inspector-label">Editor Selection Sync (SES-08 get_selection Refs)</span>
+                <span class="inspector-label">SES-08 get_selection Readout</span>
                 <div class="inspector-kv" id="pcb-selection-readout"></div>
               </div>
             </div>
           </div>
 
-          <!-- Right: Authentic MCP Wire JSON & Protocol Breakdown -->
           <div class="wire-column">
             <div class="wire-tabs">
               <div class="tab-list" id="wire-tab-list">
                 <button type="button" class="tab-btn active" data-wire-tab="wire">MCP Wire JSON</button>
-                <button type="button" class="tab-btn" data-wire-tab="protocol">Protocol &amp; Guard Breakdown</button>
-                <button type="button" class="tab-btn" data-wire-tab="schema">Registered Input Schema</button>
+                <button type="button" class="tab-btn" data-wire-tab="protocol">Handoff &amp; Token Guard</button>
+                <button type="button" class="tab-btn" data-wire-tab="schema">Tool Input Schema</button>
               </div>
               <button type="button" class="btn" id="btn-copy-wire">Copy JSON</button>
             </div>
@@ -187,212 +124,16 @@
           </div>
         </div>
       </div>
-    </section>
-
-    <!-- 2. Architecture Boundary: ipc-live vs file-level -->
-    <section class="section-block" id="architecture">
-      <div class="section-head">
-        <h2 class="section-title">02 // Architecture Boundary: openkonnect (ipc-live) ↔ kicad-tools (file-level)</h2>
-        <span class="section-sub">Principle 2 &amp; Issue #6 — one capability, one implementation, explicit handoff</span>
-      </div>
-
-      <div class="boundary-grid">
-        <div class="panel">
-          <div class="panel-header">
-            <span class="panel-title">openkonnect Owns (ipc-live)</span>
-            <span class="tag-pill accent-orange">LIVE EDITOR</span>
-          </div>
-          <div class="panel-body">
-            <ul class="bullet-list orange">
-              <li><strong>Single Bounded UNIX Socket:</strong> Holds one <code>kipy</code> IPC connection to KiCad 10's UI thread with C-4 timeouts and bounded <code>kicad_busy</code> retries.</li>
-              <li><strong>Unsaved Buffer Inspection:</strong> Reads live footprints, pads, nets, copper lengths, zones, stackup, and outline polygons before anything hits disk.</li>
-              <li><strong>Selection &amp; Finding Bridge:</strong> Converts live selections into <code>kct</code> CLI arguments (<code>SES-08</code>) and selects <code>kct</code> JSON findings in-editor (<code>SES-09</code>).</li>
-              <li><strong>Guarded File Sync:</strong> Enforces dirty checks, KiCad 10.0.7 strict token matching, snapshot-verified reload, and future single-undo IPC commits.</li>
-            </ul>
-          </div>
-        </div>
-
-        <div class="panel">
-          <div class="panel-header">
-            <span class="panel-title">kicad-tools Owns (file-level)</span>
-            <span class="tag-pill accent-cyan">OFFLINE COMPUTE</span>
-          </div>
-          <div class="panel-body">
-            <ul class="bullet-list">
-              <li><strong>C++ Autorouter &amp; Optimization:</strong> Runs <code>kct route</code>, <code>route-auto</code>, <code>optimize-traces</code>, and <code>optimize-placement</code> on saved or snapshotted boards.</li>
-              <li><strong>Two-Engine Sign-Off (#6):</strong> A board is never reported done from in-editor checks alone — requires both <code>kct check --mfr</code> and <code>kicad-cli pcb drc --refill-zones</code> at 0 errors on the saved file.</li>
-              <li><strong>Schematic &amp; Fab Dossiers:</strong> Schematic analysis/edits on KiCad 10 plus Gerbers, drill, BOM, CPL, and cost estimation via <a href="https://kicad-tools.org">kicad-tools.org</a>.</li>
-            </ul>
-          </div>
-        </div>
-
-        <div class="panel">
-          <div class="panel-header">
-            <span class="panel-title">SES-06 Allow-Listed kct Write Commands</span>
-            <span class="tag-pill">{{KCT_ALLOW_COUNT}} COMMANDS</span>
-          </div>
-          <div class="panel-body">
-            <p style="margin:0;font-size:12.5px;color:var(--fog-200);line-height:1.45;">
-              <code>run_kct_handoff</code> never executes a shell string. It accepts only allow-listed
-              <code>kct</code> argv prefixes containing <code>{board}</code> (and requires <code>-o {board}</code> on
-              <code>route</code> / <code>route-auto</code>):
-            </p>
-            <div class="allowlist-chips">{{ALLOW_CHIPS}}</div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- 3. Searchable Capability Matrix -->
-    <section class="section-block" id="capabilities">
-      <div class="section-head">
-        <h2 class="section-title">03 // Searchable Capability Matrix (spec/capabilities.md × server.py)</h2>
-        <span class="section-sub" id="cap-result-count">Showing {{SPEC_ENTRIES_COUNT}} of {{SPEC_ENTRIES_COUNT}} spec entries</span>
-      </div>
-
-      <div class="panel">
-        <div class="matrix-controls">
-          <div class="matrix-top-row">
-            <input
-              type="search"
-              class="search-input"
-              id="cap-search"
-              placeholder="Search spec ID (SES-06, LAY-08), tool name (run_kct_handoff), error code (document_dirty), or kct command..."
-              aria-label="Search capabilities"
-            />
-            <div class="filter-group" id="cap-status-filters"></div>
-          </div>
-          <div class="filter-row">
-            <div class="filter-group">
-              <span class="filter-label">Domain:</span>
-              <div class="filter-group" id="cap-domain-filters"></div>
-            </div>
-            <div class="filter-group">
-              <span class="filter-label">Boundary:</span>
-              <div class="filter-group" id="cap-boundary-filters"></div>
-            </div>
-          </div>
-        </div>
-
-        <div class="table-scroll">
-          <table class="cap-table">
-            <thead>
-              <tr>
-                <th>Spec ID</th>
-                <th>Tool / Contract</th>
-                <th>Status</th>
-                <th>Boundary</th>
-                <th>KiCad Min</th>
-                <th>Purpose (Click any row to inspect Inputs, Outputs &amp; Failure Contracts)</th>
-              </tr>
-            </thead>
-            <tbody id="cap-tbody"></tbody>
-          </table>
-        </div>
-      </div>
-    </section>
-
-    <!-- 4. Quickstart, MCP Config Copy Box & Clean-Room Provenance -->
-    <section class="section-block" id="quickstart">
-      <div class="section-head">
-        <h2 class="section-title">04 // Quickstart, MCP Client Config &amp; Clean-Room Provenance</h2>
-        <span class="section-sub">Python 3.10+ · uv · KiCad 10.0+ with API Server enabled</span>
-      </div>
-
-      <div class="quickstart-grid">
-        <div class="panel">
-          <div class="panel-header">
-            <span class="panel-title">3-Step Local Setup</span>
-            <span class="tag-pill accent-cyan">STDIO MCP</span>
-          </div>
-          <div class="panel-body">
-            <div class="qs-steps">
-              <div class="qs-step">
-                <div class="qs-step-head">1. Clone &amp; Sync with uv</div>
-                <p>Requires Python 3.10+ and <a href="https://docs.astral.sh/uv/">uv</a> (installs pinned <code>kicad-python&gt;=0.8,&lt;0.9</code> and <code>kicad-tools&gt;=0.29,&lt;0.30</code>):</p>
-                <pre class="code-pane compact">git clone https://github.com/2AMLogic/openkonnect
-cd openkonnect
-uv sync
-uv run openkonnect --version</pre>
-              </div>
-              <div class="qs-step">
-                <div class="qs-step-head">2. Enable KiCad 10's IPC API Server</div>
-                <p>
-                  In KiCad 10, open <code>{{IPC_PREFERENCE}}</code>, check the box,
-                  restart KiCad, open your <code>.kicad_pcb</code>, and probe the UNIX socket:
-                </p>
-                <pre class="code-pane compact">uv run openkonnect status</pre>
-              </div>
-              <div class="qs-step">
-                <div class="qs-step-head">3. Clean-Room &amp; Non-Affiliation Guarantee</div>
-                <p style="margin-bottom:0;color:var(--fog-400);font-size:12.5px;line-height:1.5;">
-                  <code>openkonnect</code> follows a strict two-role clean-room process (<a href="https://github.com/2AMLogic/openkonnect/blob/main/CLEANROOM.md"><code>CLEANROOM.md</code></a>):
-                  specification authors document public capability contracts in <a href="https://github.com/2AMLogic/openkonnect/blob/main/spec/capabilities.md"><code>spec/capabilities.md</code></a>,
-                  and implementers build solely from that spec, KiCad's public IPC docs, and permissively licensed dependencies.
-                  <strong style="color:var(--fog-200)">openkonnect is not affiliated with, endorsed by, or derived from Konnect, Konnect-EDA or Orchis.ai LLC, and contains none of their code.</strong>
-                </p>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div class="panel">
-          <div class="panel-header">
-            <span class="panel-title">MCP Client Configuration Copy Box</span>
-            <button type="button" class="btn btn-orange" id="btn-copy-config">Copy Config</button>
-          </div>
-          <div class="wire-tabs">
-            <div class="tab-list" id="mcp-config-tabs"></div>
-          </div>
-          <div class="panel-body config-copy-wrap">
-            <div class="mono" style="font-size:11.5px;color:var(--fog-400)" id="mcp-config-note"></div>
-            <pre class="code-pane" style="max-height:280px" id="mcp-config-pre"></pre>
-            <div class="proto-card" style="margin-top:4px">
-              <div class="proto-card-head">
-                <span>Verify Locally Against Fake or Live IPC</span>
-                <span>CI: Python 3.10 &amp; 3.12</span>
-              </div>
-              <p class="mono" style="font-size:11.5px;color:var(--fog-400)">
-                uv run ruff check . &amp;&amp; uv run pytest -rs<br />
-                # Optional opt-in against a running KiCad 10 with fixture open:<br />
-                uv run pytest --live -m live_kicad -rs
-              </p>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div class="stack-cards" aria-label="2AM Logic Open PCB Stack">
-        <a class="stack-card" href="https://2amlogic.com">
-          <span class="stack-card-name">2amlogic.com →</span>
-          <span class="stack-card-desc">2AM Logic — nocturnal silicon, EDA &amp; autonomous hardware systems engineering.</span>
-        </a>
-        <a class="stack-card" href="https://kicad-tools.org">
-          <span class="stack-card-name">kicad-tools.org →</span>
-          <span class="stack-card-desc">MIT file-level PCB engine: headless CLI (kct), C++ router, LVS &amp; fab sign-off dossiers.</span>
-        </a>
-        <a class="stack-card" href="https://pcba-bench.2amlogic.com">
-          <span class="stack-card-name">pcba-bench.2amlogic.com →</span>
-          <span class="stack-card-desc">10-board unattended agentic PCBA layout, routing &amp; manufacturability benchmark.</span>
-        </a>
-        <a class="stack-card" href="https://github.com/2AMLogic/openkonnect">
-          <span class="stack-card-name">github.com/2AMLogic/openkonnect →</span>
-          <span class="stack-card-desc">MIT source, 68-capability clean-room spec, handoff protocol docs &amp; issue roadmap.</span>
-        </a>
-      </div>
-    </section>
+    </main>
 
     <footer class="site-footer">
-      <div>
-        <strong style="color:var(--neon-orange)">2AM LOGIC</strong> · <code>openkonnect v{{VERSION}}</code> · MIT License · Clean-Room KiCad 10 IPC MCP Server
+      <div class="footer-left">
+        <span class="mono">openkonnect v{{VERSION}}</span> · MIT · 2AM Logic · openkonnect is not affiliated with, endorsed by, or derived from Konnect, Konnect-EDA, or Orchis.ai LLC.
       </div>
-      <div class="footer-links">
-        <a href="https://2amlogic.com">2amlogic.com</a>
-        <a href="https://kicad-tools.org">kicad-tools.org</a>
-        <a href="https://pcba-bench.2amlogic.com">pcba-bench.2amlogic.com</a>
+      <div class="footer-right">
         <a href="https://github.com/2AMLogic/openkonnect">GitHub</a>
-        <a href="https://github.com/2AMLogic/openkonnect/blob/main/CLEANROOM.md">CLEANROOM.md</a>
-        <a href="https://github.com/2AMLogic/openkonnect/blob/main/spec/capabilities.md">spec/capabilities.md</a>
+        <span class="sep">·</span>
+        <a href="https://2amlogic.com">2amlogic.com</a>
       </div>
     </footer>
   </div>

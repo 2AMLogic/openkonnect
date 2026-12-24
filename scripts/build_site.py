@@ -162,8 +162,8 @@ def introspect_registered_tools() -> list[dict[str, Any]]:
             {
                 "name": t.name,
                 "spec_id": spec_id,
-                "description": t.description or "",
-                "readme_summary": readme_summary,
+                "description": (t.description or "").replace("\u2014", " - "),
+                "readme_summary": readme_summary.replace("\u2014", " - "),
                 "input_schema": t.inputSchema or {},
                 "annotations": {
                     "readOnlyHint": bool(ann_raw.get("readOnlyHint", False)),
@@ -197,7 +197,7 @@ def parse_c3_error_tables(spec_text: str) -> dict[str, list[dict[str, str]]]:
             codes = re.findall(r"`([a-z_]+)`", cells[0])
             meaning = cells[1]
             for code in codes:
-                items.append({"code": code, "meaning": meaning})
+                items.append({"code": code, "meaning": meaning.replace("\u2014", " - ")})
         return items
 
     emitted = _rows(section[:split_idx])
@@ -218,7 +218,7 @@ def _clean_md_inline(text: str) -> str:
             out.append("")
             continue
         # Remove markdown anchor links `[SES-11](#ses-11-...)` -> `SES-11`
-        cleaned = re.sub(r"\[([^\]]+)\]\(#[^)]+\)", r"\1", stripped)
+        cleaned = re.sub(r"\[([^\]]+)\]\(#[^)]+\)", r"\1", stripped).replace("\u2014", " - ")
         if cleaned.startswith(("- ", "* ")) or re.match(r"^\d+\.\s", cleaned):
             out.append(cleaned)
         elif out and out[-1] and not out[-1].endswith(":"):
@@ -2308,7 +2308,7 @@ def generate_traces(model: dict[str, Any]) -> list[dict[str, Any]]:
                     "ipc_badge": {"state": "warn", "text": "IPC: GUARD REFUSED · UNSAVED STATE"},
                     "narrative": (
                         "Refuses with dirty_state_unknown when allow_save=false because editor "
-                        "buffer tokens differ from disk — protecting unsaved placement work."
+                        "buffer tokens differ from disk, protecting unsaved placement work."
                     ),
                     "request": {
                         "method": "tools/call",
@@ -2651,103 +2651,39 @@ def generate_traces(model: dict[str, Any]) -> list[dict[str, Any]]:
     return [trace_1, trace_2, trace_3, trace_4, trace_5]
 
 
-# -- 4. Build MCP Client Config Snippets & HTML Templates --------------------
+# -- 4. HTML Templates ------------------------------------------------------
 
 
-def build_mcp_configs(cfg: SessionConfig) -> list[dict[str, str]]:
-    timeout_str = f"{cfg.timeout_s:g}"
-    req_timeout_str = f"{cfg.request_timeout_s:g}"
-    retries_str = str(cfg.busy_retries)
-    return [
-        {
-            "id": "claude-code",
-            "label": "Claude Code",
-            "lang": "bash",
-            "note": "Register openkonnect over stdio with Claude Code CLI:",
-            "code": (
-                "claude mcp add openkonnect -- \\\n"
-                "  uv run --directory /path/to/openkonnect openkonnect serve"
-            ),
-        },
-        {
-            "id": "claude-cursor",
-            "label": "Claude Desktop / Cursor",
-            "lang": "json",
-            "note": "Add to claude_desktop_config.json or .cursor/mcp.json:",
-            "code": json.dumps(
-                {
-                    "mcpServers": {
-                        "openkonnect": {
-                            "command": "uv",
-                            "args": [
-                                "run",
-                                "--directory",
-                                "/path/to/openkonnect",
-                                "openkonnect",
-                                "serve",
-                            ],
-                            "env": {
-                                "OPENKONNECT_TIMEOUT": timeout_str,
-                                "OPENKONNECT_REQUEST_TIMEOUT": req_timeout_str,
-                                "OPENKONNECT_BUSY_RETRIES": retries_str,
-                            },
-                        }
-                    }
-                },
-                indent=2,
-            ),
-        },
-        {
-            "id": "codex-cli",
-            "label": "Codex CLI",
-            "lang": "toml",
-            "note": "Add to ~/.codex/config.toml:",
-            "code": (
-                "[mcp_servers.openkonnect]\n"
-                'command = "uv"\n'
-                'args = ["run", "--directory", "/path/to/openkonnect", "openkonnect", "serve"]\n'
-                f'env = {{ OPENKONNECT_TIMEOUT = "{timeout_str}", '
-                f'OPENKONNECT_REQUEST_TIMEOUT = "{req_timeout_str}" }}'
-            ),
-        },
-        {
-            "id": "cli-env",
-            "label": "CLI & C-4 Bounds",
-            "lang": "bash",
-            "note": "Probe KiCad 10 directly from your terminal or tune C-4 session bounds:",
-            "code": (
-                "# One-shot JSON probe of KiCad 10 IPC reachability & open documents\n"
-                "uv run openkonnect status\n\n"
-                "# Start stdio MCP server with explicit C-4 wall-clock bounds\n"
-                f"uv run openkonnect serve \\\n"
-                f"  --timeout {timeout_str} \\\n"
-                f"  --request-timeout {req_timeout_str} \\\n"
-                f"  --busy-retries {retries_str}"
-            ),
-        },
-    ]
+def _scrub_em_dashes(obj: Any) -> Any:
+    if isinstance(obj, str):
+        return obj.replace("\u2014", " - ")
+    if isinstance(obj, list):
+        return [_scrub_em_dashes(item) for item in obj]
+    if isinstance(obj, dict):
+        return {k: _scrub_em_dashes(v) for k, v in obj.items()}
+    return obj
 
 
 def render_index_html(data: dict[str, Any]) -> str:
     counts = data["counts"]
-    allow_chips = "".join(
-        f'<span class="tag-pill mono">kct {html.escape(cmd)}</span>'
-        for cmd in data["kct_allow_list"]
-    )
-    embedded_json = json.dumps(data, sort_keys=True, ensure_ascii=False).replace(
+    embedded_payload = {
+        "version": data["version"],
+        "counts": counts,
+        "session_defaults": data["session_defaults"],
+        "live_tools": data["live_tools"],
+        "board": data["board"],
+        "traces": data["traces"],
+    }
+    embedded_json = json.dumps(embedded_payload, sort_keys=True, ensure_ascii=False).replace(
         "</script>", "<\\/script>"
     )
     tpl = (SITE_SRC / "index.html").read_text(encoding="utf-8")
     replacements = {
         "{{VERSION}}": html.escape(data["version"]),
         "{{LIVE_TOOLS_COUNT}}": str(counts["live_tools"]),
-        "{{SPEC_ENTRIES_COUNT}}": str(counts["spec_entries"]),
-        "{{SPEC_SPECIFIED_COUNT}}": str(counts["spec_specified_entries"]),
         "{{KCT_ALLOW_COUNT}}": str(counts["kct_allow_list"]),
         "{{ERROR_CODES_COUNT}}": str(counts["emitted_error_codes"]),
         "{{TIMEOUT_S}}": f"{data['session_defaults']['timeout_s']:g}",
-        "{{IPC_PREFERENCE}}": html.escape(data["session_defaults"]["ipc_preference"]),
-        "{{ALLOW_CHIPS}}": allow_chips,
         "{{EMBEDDED_JSON}}": embedded_json,
     }
     for token, val in replacements.items():
@@ -2816,14 +2752,21 @@ def build_site(output_dir: Path = DEFAULT_DIST) -> dict[str, Any]:
         "live_tools": live_tools,
         "capabilities": capabilities,
         "board": board_model["ui"],
-        "traces": traces,
-        "mcp_configs": build_mcp_configs(cfg),
+        "traces": _scrub_em_dashes(traces),
     }
 
     if output_dir.exists():
         shutil.rmtree(output_dir)
     assets_dir = output_dir / "assets"
     assets_dir.mkdir(parents=True, exist_ok=True)
+
+    brand_src = SITE_SRC / "assets" / "brand"
+    if brand_src.is_dir():
+        brand_dst = assets_dir / "brand"
+        brand_dst.mkdir(parents=True, exist_ok=True)
+        for asset in sorted(brand_src.iterdir()):
+            if asset.is_file():
+                shutil.copyfile(asset, brand_dst / asset.name)
 
     shutil.copyfile(SITE_SRC / "styles.css", assets_dir / "styles.css")
     shutil.copyfile(SITE_SRC / "workbench.js", assets_dir / "workbench.js")

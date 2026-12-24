@@ -50,6 +50,9 @@ def test_build_site_includes_every_registered_mcp_tool_and_spec_entry(tmp_path: 
         "assets/styles.css",
         "assets/workbench.js",
         "assets/workbench-data.json",
+        "assets/brand/2am.webp",
+        "assets/brand/owl-hero.webp",
+        "assets/brand/owl-hero-blink.webp",
     ):
         assert (dist / rel).is_file(), f"missing generated file: {rel}"
 
@@ -167,26 +170,38 @@ def test_brand_palette_cleanroom_notice_and_gitignore(tmp_path: Path):
     builder.build_site(dist)
 
     index_html = (dist / "index.html").read_text(encoding="utf-8")
+    not_found_html = (dist / "404.html").read_text(encoding="utf-8")
     styles_css = (dist / "assets" / "styles.css").read_text(encoding="utf-8").lower()
+    workbench_js = (dist / "assets" / "workbench.js").read_text(encoding="utf-8")
 
     for token in (
         "#0b0e13",
         "#10141b",
         "#161b24",
         "#232a36",
+        "#8d97a5",
+        "#c6cdd6",
         "#ffa028",
+        "#cc7d1a",
         "#3ee0e8",
+        "#2aa8b0",
         "#ff4d4d",
     ):
         assert token in styles_css, f"missing 2AM Logic palette token {token}"
 
     for url in (
         "https://2amlogic.com",
-        "https://kicad-tools.org",
-        "https://pcba-bench.2amlogic.com",
         "https://github.com/2AMLogic/openkonnect",
     ):
-        assert url in index_html, f"missing stack cross-link {url}"
+        assert url in index_html, f"missing required link {url}"
+
+    for text_blob in (index_html, not_found_html, styles_css, workbench_js):
+        assert "\u2014" not in text_blob, "forbidden em-dash in site output"
+
+    for off_palette in ("#556173", "#d08728", "#ffffff"):
+        assert off_palette not in workbench_js.lower(), (
+            f"off-palette hex {off_palette} in workbench.js"
+        )
 
     assert "not affiliated with, endorsed by, or derived from Konnect" in index_html
     assert "NO LATENCY" not in index_html.upper()
