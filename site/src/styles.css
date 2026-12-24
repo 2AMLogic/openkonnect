@@ -69,19 +69,23 @@ button {
 
 .bench-app {
   max-width: 1440px;
+  width: 100%;
   min-height: 100vh;
   margin: 0 auto;
   display: flex;
   flex-direction: column;
+  overflow-x: clip;
 }
 
-/* Canonical Single-Row Topbar (~48px) */
+/* Canonical Single-Row Topbar (~48px desktop, clean wrap on mobile) */
 .topbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 6px 10px;
   min-height: 48px;
+  height: auto;
   padding: 6px 16px;
   background: var(--night-950);
   border-bottom: 1px solid var(--night-700);
@@ -90,8 +94,9 @@ button {
 .brand-cluster {
   display: flex;
   align-items: center;
-  gap: 9px;
-  flex-wrap: wrap;
+  gap: 8px;
+  flex-wrap: nowrap;
+  min-width: 0;
 }
 
 .owl-sign {
@@ -146,6 +151,7 @@ button {
   letter-spacing: 0.16em;
   color: var(--neon-orange);
   text-decoration: none;
+  white-space: nowrap;
   text-shadow:
     0 0 6px rgb(255 160 40 / 0.9),
     0 0 24px rgb(255 160 40 / 0.45),
@@ -161,6 +167,7 @@ button {
   font-family: var(--mono);
   color: var(--fog-400);
   font-weight: 600;
+  white-space: nowrap;
 }
 
 .instrument-id {
@@ -169,6 +176,7 @@ button {
   font-size: 0.95rem;
   color: #ffffff;
   text-decoration: none;
+  white-space: nowrap;
 }
 
 .instrument-tag {
@@ -178,12 +186,15 @@ button {
   text-transform: uppercase;
   color: var(--fog-400);
   padding-left: 4px;
+  white-space: nowrap;
 }
 
 .topbar-right {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px 8px;
+  flex-wrap: wrap;
+  min-width: 0;
 }
 
 .status-pill,
@@ -284,17 +295,23 @@ button {
   padding: 8px 16px;
   display: flex;
   flex-direction: column;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .panel {
   background: var(--night-800);
   border: 1px solid var(--night-700);
+  min-width: 0;
+  max-width: 100%;
 }
 
 .bench-panel {
   display: flex;
   flex-direction: column;
   flex: 1;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .panel-header {
@@ -451,11 +468,13 @@ button {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px 10px;
   flex-wrap: wrap;
   padding: 5px 10px;
   background: var(--night-900);
   border-bottom: 1px solid var(--night-700);
+  min-width: 0;
+  max-width: 100%;
 }
 
 .step-controls {
@@ -463,6 +482,8 @@ button {
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .step-pills {
@@ -470,6 +491,8 @@ button {
   align-items: center;
   gap: 5px;
   flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .step-pill {
@@ -484,6 +507,9 @@ button {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .step-pill:hover,
@@ -535,9 +561,11 @@ button {
 /* Above-the-Fold 2-Column Split */
 .workbench-split {
   display: grid;
-  grid-template-columns: 1.12fr 1fr;
+  grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
   flex: 1;
   min-height: 0;
+  min-width: 0;
+  max-width: 100%;
   background: var(--night-800);
 }
 
@@ -546,12 +574,14 @@ button {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  max-width: 100%;
 }
 
 .wire-column {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  max-width: 100%;
 }
 
 .pcb-toolbar {
@@ -563,12 +593,15 @@ button {
   padding: 5px 10px;
   background: var(--night-900);
   border-bottom: 1px solid var(--night-700);
+  min-width: 0;
+  max-width: 100%;
 }
 
 .pcb-actions {
   display: flex;
   gap: 5px;
   flex-wrap: wrap;
+  min-width: 0;
 }
 
 .layer-toggles {
@@ -576,6 +609,8 @@ button {
   align-items: center;
   gap: 4px;
   flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .layer-btn {
@@ -728,10 +763,12 @@ button {
   padding: 7px 10px;
   background: var(--night-800);
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 8px;
   font-family: var(--mono);
   font-size: 11px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .inspector-box {
@@ -741,6 +778,8 @@ button {
   display: flex;
   flex-direction: column;
   gap: 3px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .inspector-label {
@@ -805,18 +844,23 @@ button {
   flex-direction: column;
   gap: 7px;
   flex: 1;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .wire-sublabel {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 4px 8px;
   font-family: var(--mono);
   font-size: 10px;
   letter-spacing: 0.07em;
   text-transform: uppercase;
   color: var(--fog-400);
+  min-width: 0;
+  max-width: 100%;
 }
 
 .code-pane {
@@ -828,7 +872,11 @@ button {
   font-size: 11px;
   line-height: 1.44;
   color: var(--fog-200);
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
   overflow: auto;
+  overflow-x: auto;
   max-height: 410px;
   white-space: pre;
 }
@@ -987,7 +1035,7 @@ button {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .workbench-split {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .pcb-column {
     border-right: 0;
@@ -999,15 +1047,30 @@ button {
   }
 }
 
-@media (max-width: 720px) {
+@media (max-width: 680px) {
+  .instrument-tag {
+    display: none;
+  }
+  .topbar {
+    padding: 6px 12px;
+  }
+  .readout-strip,
+  .site-footer {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+  .bench-main {
+    padding: 8px 10px;
+  }
   .trace-bar,
   .pcb-inspector {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .handoff-row {
-    grid-template-columns: 24px 1fr;
+    grid-template-columns: 24px minmax(0, 1fr);
   }
   .step-narrative-text {
     white-space: normal;
+    overflow-wrap: anywhere;
   }
 }
