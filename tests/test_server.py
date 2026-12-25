@@ -42,6 +42,7 @@ def test_tool_list():
         "session_status",
         "show_findings",
         "sync_from_disk",
+        "view_state",
     ]
     for name in (
         "board_outline",
@@ -55,6 +56,7 @@ def test_tool_list():
         "list_instances",
         "list_nets",
         "list_zones",
+        "view_state",
     ):
         assert by_name[name].annotations.readOnlyHint is True
     # show_findings changes only the editor selection: not read-only, not destructive.
@@ -110,6 +112,14 @@ def test_layers_and_stackup_schema_has_no_inputs():
     by_name = anyio.run(go)
     schema = by_name["layers_and_stackup"].inputSchema
     assert not schema.get("properties") and not schema.get("required")
+
+
+def test_view_state_over_mcp():
+    tools, result = _call(make_session(EditorFake()), "view_state")
+    schema = next(t for t in tools.tools if t.name == "view_state").inputSchema
+    assert not schema.get("properties") and not schema.get("required")
+    assert result.isError is False
+    assert result.structuredContent["active_layer"] == {"name": "F.Cu", "user_name": "F.Cu"}
 
 
 def test_show_findings_over_mcp_accepts_a_kct_json_object():

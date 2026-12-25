@@ -6,8 +6,8 @@ File sync (#4): ``save_before_external_write`` (SES-04), ``sync_from_disk``
 Selection and findings (#5): ``get_selection`` (SES-08, read-only) and
 ``show_findings`` (SES-09, changes only the editor selection).
 ``list_nets`` (LAY-04), ``list_copper`` (LAY-05), ``list_zones`` (LAY-06),
-``layers_and_stackup`` (LAY-07), ``footprint_pads`` (LAY-03) and
-``board_outline`` (LAY-08), read-only.
+``layers_and_stackup`` (LAY-07), ``footprint_pads`` (LAY-03),
+``board_outline`` (LAY-08) and ``view_state`` (SES-16, read half), read-only.
 """
 
 from __future__ import annotations
@@ -37,6 +37,7 @@ from .tools import save_before_external_write as save_mod
 from .tools import session_status as session_status_mod
 from .tools import show_findings as show_findings_mod
 from .tools import sync_from_disk as sync_mod
+from .tools import view_state as view_state_mod
 
 INSTRUCTIONS = (
     "openkonnect drives a running KiCad 10 through its IPC API. Call session_status "
@@ -148,6 +149,10 @@ def build_server(session: Session | None = None) -> FastMCP:
     @tool(layers_and_stackup_mod.DESCRIPTION, _READ_ONLY)
     async def layers_and_stackup() -> CallToolResult:
         return await run(lambda s: layers_and_stackup_mod.layers_and_stackup(s))
+
+    @tool(view_state_mod.DESCRIPTION, _READ_ONLY)
+    async def view_state() -> CallToolResult:
+        return await run(view_state_mod.view_state)
 
     @tool(show_findings_mod.DESCRIPTION, _SELECTS)
     async def show_findings(

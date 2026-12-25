@@ -674,7 +674,16 @@ control, and grouping edits into transactions. Every entry here is live-editor.
 - **Failure modes:** an unknown layer name gives `invalid_argument`. Setting
   visible layers below 10.0.6 gives `unsupported_on_this_kicad`. If the active
   layer does not read back as set, that is reported as a failure.
+- **Status:** the read half (`view_state`) is built. The set half
+  (`set_view_state`) is not built.
 - **Sources:** P-D3.
+- **As built:** `view_state` takes no inputs. Its result has `source`, `board`,
+  `active_layer`, `visible_layers` and `viewport`. A layer is `name`
+  (canonical) and `user_name`, as in LAY-07. Visible layers are listed as
+  KiCad gives them, including any that are not enabled on the board. A layer
+  the client cannot name has `name` and `user_name` `null` and KiCad's number
+  in `kicad_layer_value`. `viewport` says it is not reported, and why.
+  `no_document` when no board is open.
 
 ### SES-17 `begin_change`, `commit_change`, `abort_change`
 - **Class:** live-editor · **kicad-tools:** n/a (kicad-tools' MCP

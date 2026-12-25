@@ -1,4 +1,4 @@
-"""Selection, board index and the LAY-02..LAY-07 board readers for the kipy backend.
+"""Selection, board index, LAY-02..LAY-07 and view-state readers for the kipy backend.
 
 The kipy item decoders, selection (#5), board index and footprint / net / zone /
 stackup / copper / pad reader block moved here out of ``backend.py``: it is pure
@@ -444,16 +444,19 @@ def _stackup_dielectric(dielectric: Any) -> dict[str, Any] | None:
     }
 
 
+def _board_layer(board: Any, layer: Any) -> dict[str, Any] | None:
+    """A board layer's canonical and user names, or None if the client has no name for it."""
+    name = _layer_name(layer)
+    if name is None:
+        return None
+    return {"name": name, "user_name": board.get_layer_name(layer)}
+
+
 def _layers_and_stackup(self: KipyBackend, ref: BoardRef) -> dict[str, Any]:
     from kipy.proto.board.board_pb2 import BoardStackupLayerType
 
     board = self._board(ref)
-    layers = []
-    for lyr in board.get_enabled_layers():
-        name = _layer_name(lyr)
-        if name is None:
-            continue
-        layers.append({"name": name, "user_name": board.get_layer_name(lyr)})
+    layers = [entry for lyr in board.get_enabled_layers() if (entry := _board_layer(board, lyr))]
 
     rows = []
     for entry in board.get_stackup().layers:
@@ -471,6 +474,23 @@ def _layers_and_stackup(self: KipyBackend, ref: BoardRef) -> dict[str, Any]:
             }
         )
     return {"layers": layers, "copper_layers": board.get_copper_layer_count(), "stackup": rows}
+
+
+def _view_state(self: KipyBackend, ref: BoardRef) -> dict[str, Any]:
+    board = self._board(ref)
+
+    def entry(layer: int) -> dict[str, Any]:
+        # A value the client cannot name is reported with its number, not skipped.
+        return _board_layer(board, layer) or {
+            "name": None,
+            "user_name": None,
+            "kicad_layer_value": int(layer),
+        }
+
+    return {
+        "active_layer": entry(board.get_active_layer()),
+        "visible_layers": [entry(lyr) for lyr in board.get_visible_layers()],
+    }
 
 
 def _via_layers(via: Any) -> list[str]:
