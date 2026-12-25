@@ -29,6 +29,7 @@ def test_tool_list():
     assert sorted(by_name) == [
         "board_outline",
         "board_summary",
+        "design_rules",
         "footprint_pads",
         "get_selection",
         "layers_and_stackup",
@@ -48,6 +49,7 @@ def test_tool_list():
         "board_outline",
         "board_summary",
         "session_status",
+        "design_rules",
         "footprint_pads",
         "get_selection",
         "layers_and_stackup",

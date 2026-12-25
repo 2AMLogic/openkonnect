@@ -58,6 +58,7 @@ _BOARD_TOOLS = (
     "sync_from_disk",
     "run_kct_handoff",
     "snapshot_board",
+    "design_rules",
 )
 
 #: Board tools that also need the board's file, so refuse a never-saved board.
@@ -66,6 +67,7 @@ _FILE_TOOLS = (
     "sync_from_disk",
     "run_kct_handoff",
     "snapshot_board",
+    "design_rules",
 )
 
 #: Board tools that run ``kct``.
