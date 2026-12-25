@@ -29,6 +29,7 @@ IGNORED = [
     "tests/fixtures/~board.kicad_pro.lck",
     "tests/fixtures/~selection.kicad_pcb.lck",
     "tests/fixtures/~selection.kicad_pro.lck",
+    "tests/fixtures/~zones.kicad_pcb.lck",
     "anywhere/x.kicad_prl",
     "anywhere/~x.kicad_pcb.lck",
 ]
@@ -36,6 +37,7 @@ IGNORED = [
 NOT_IGNORED = [
     "tests/fixtures/board.kicad_pcb",
     "tests/fixtures/selection.kicad_pcb",
+    "tests/fixtures/zones.kicad_pcb",
     "tests/fixtures/fp_edge.kicad_pcb",
     "boards/x/x.kicad_pro",
 ]

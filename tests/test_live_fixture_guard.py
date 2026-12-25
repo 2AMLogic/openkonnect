@@ -3,9 +3,10 @@
 ``require_open_fixture`` in ``tests/conftest.py`` takes the expected fixture and
 the paths KiCad reports for its open boards, ignores the boards that were never
 saved, and returns the first saved copy with the fixture's basename, or skips
-naming the fixture. Four guards use it: ``opened`` (``tests/conftest.py``),
-``board`` (``test_live_selection.py``), ``open_fixture`` (``test_live_handoff.py``)
-and ``_require_fixture_open`` (``test_live_session.py``).
+naming the fixture. Five guards use it: ``opened`` (``tests/conftest.py``),
+``board`` (``test_live_selection.py``), ``open_fixture`` (``test_live_handoff.py``),
+``_require_fixture_open`` (``test_live_session.py``) and ``zones_open``
+(``test_live_list_zones.py``).
 
 The matcher is exercised in memory. The wiring is exercised by running the real
 guards in a ``pytester`` sandbox that overrides only ``live_session`` with a fake
@@ -23,7 +24,7 @@ from pathlib import Path
 
 import pytest
 
-from .conftest import FIXTURE_BOARD, SELECTION_BOARD, require_open_fixture
+from .conftest import FIXTURE_BOARD, SELECTION_BOARD, ZONES_BOARD, require_open_fixture
 
 UNSAVED = "unsaved"
 SANDBOX = "test_guards.py"
@@ -33,9 +34,16 @@ def basename(path: str) -> str:
     return os.path.basename(path)
 
 
+#: A fixture board that is not the key, as a file name.
+OTHER_BOARD = {
+    FIXTURE_BOARD: SELECTION_BOARD,
+    SELECTION_BOARD: FIXTURE_BOARD,
+    ZONES_BOARD: SELECTION_BOARD,
+}
+
+
 def other_board(fixture: str) -> str:
-    """The fixture board that is not ``fixture``, as a file name."""
-    return basename(FIXTURE_BOARD if fixture == SELECTION_BOARD else SELECTION_BOARD)
+    return basename(OTHER_BOARD[fixture])
 
 
 def skip_reason(fixture: str, paths: list[str | None]) -> str:
@@ -46,8 +54,8 @@ def skip_reason(fixture: str, paths: list[str | None]) -> str:
 
 @pytest.mark.parametrize(
     "fixture",
-    [FIXTURE_BOARD, SELECTION_BOARD],
-    ids=[basename(FIXTURE_BOARD), basename(SELECTION_BOARD)],
+    [FIXTURE_BOARD, SELECTION_BOARD, ZONES_BOARD],
+    ids=[basename(FIXTURE_BOARD), basename(SELECTION_BOARD), basename(ZONES_BOARD)],
 )
 def test_a_saved_copy_with_the_fixture_basename_passes(fixture: str, tmp_path: Path):
     copy = str(tmp_path / basename(fixture))
@@ -112,6 +120,7 @@ def live_session(monkeypatch, tmp_path):
 SANDBOX_TESTS = """
 from tests.conftest import opened
 from tests.live.test_live_handoff import open_fixture
+from tests.live.test_live_list_zones import zones_open
 from tests.live.test_live_selection import board
 from tests.live.test_live_session import _require_fixture_open
 
@@ -128,6 +137,10 @@ def test_open_fixture(open_fixture, tmp_path):
     assert open_fixture == tmp_path / "selection.kicad_pcb"
 
 
+def test_zones_open(zones_open):
+    assert zones_open is not None
+
+
 def test_require_fixture_open(live_session):
     assert _require_fixture_open(live_session)["ok"] is True
 """
@@ -136,6 +149,7 @@ GUARDS = [
     pytest.param("test_opened", SELECTION_BOARD, id="opened"),
     pytest.param("test_board", SELECTION_BOARD, id="board"),
     pytest.param("test_open_fixture", SELECTION_BOARD, id="open_fixture"),
+    pytest.param("test_zones_open", ZONES_BOARD, id="zones_open"),
     pytest.param("test_require_fixture_open", FIXTURE_BOARD, id="_require_fixture_open"),
 ]
 
