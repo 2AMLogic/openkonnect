@@ -42,7 +42,6 @@ def parse_kinds(kinds: Any) -> list[str] | None:
     if kinds is None or kinds == []:
         return None
     items = str_list(
-        "kinds",
         kinds,
         message="kinds must be a list of item kinds.",
         allowed=list(SELECTION_KINDS),

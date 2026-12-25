@@ -219,9 +219,6 @@ class IpcBackend(Protocol):
 #: Item kinds ``selection`` reports, and the filter values ``get_selection`` accepts.
 SELECTION_KINDS = tuple(k.name for k in _KINDS)
 
-#: Kinds that carry copper connectivity (a net).
-COPPER_KINDS = ("track", "arc", "via", "zone")
-
 
 def client_api_version() -> str | None:
     """The KiCad API version the installed kicad-python was built against."""

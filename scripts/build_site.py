@@ -1794,7 +1794,8 @@ def generate_traces(model: dict[str, Any]) -> list[dict[str, Any]]:
                     "spec_id": "LAY-02",
                     "ipc_badge": {"state": "ready", "text": "IPC: REACHABLE · KiCad 10.0.7"},
                     "narrative": (
-                        "Filters front-side footprints inside board-frame box [1.8..32.5, 1.8..35.0] mm, "
+                        "Filters front-side footprints inside board-frame box "
+                        "[1.8..32.5, 1.8..35.0] mm, "
                         "returning dual file/board coordinates, attributes, and MPN fields."
                     ),
                     "request": {
