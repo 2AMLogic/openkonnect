@@ -8,6 +8,7 @@ Selection and findings (#5): ``get_selection`` (SES-08, read-only) and
 ``list_nets`` (LAY-04), ``list_copper`` (LAY-05), ``list_zones`` (LAY-06),
 ``layers_and_stackup`` (LAY-07), ``footprint_pads`` (LAY-03) and
 ``board_outline`` (LAY-08), read-only.
+``design_rules`` (LAY-09), read-only, from the saved project files.
 ``snapshot_board`` (SES-11) writes new files only: the editor and the saved
 board are untouched.
 """
@@ -26,6 +27,7 @@ from . import __version__
 from .session import Session
 from .tools import board_outline as board_outline_mod
 from .tools import board_summary as board_summary_mod
+from .tools import design_rules as design_rules_mod
 from .tools import footprint_pads as footprint_pads_mod
 from .tools import get_selection as get_selection_mod
 from .tools import layers_and_stackup as layers_and_stackup_mod
@@ -153,6 +155,13 @@ def build_server(session: Session | None = None) -> FastMCP:
     @tool(layers_and_stackup_mod.DESCRIPTION, _READ_ONLY)
     async def layers_and_stackup() -> CallToolResult:
         return await run(lambda s: layers_and_stackup_mod.layers_and_stackup(s))
+
+    @tool(design_rules_mod.DESCRIPTION, _READ_ONLY)
+    async def design_rules(
+        net_class: str | None = None,
+        rule: str | None = None,
+    ) -> CallToolResult:
+        return await run(lambda s: design_rules_mod.design_rules(s, net_class, rule))
 
     @tool(show_findings_mod.DESCRIPTION, _SELECTS)
     async def show_findings(
