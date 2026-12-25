@@ -122,6 +122,11 @@ def test_no_document():
 
 ZONE_FIELDS = tuple(f.name for f in dataclasses.fields(Zone))
 
+#: ``Zone`` fields after the locked 0.29.0 that are left unpinned: that release has
+#: no such attribute, and ``list_zones`` reports nothing from them. Seen on upstream
+#: main (0.38.0). Pin one in ``FILE_ZONES`` when a release that has it is adopted.
+UNPINNED_ZONE_FIELDS = {"rule_area_contours"}
+
 GND_POUR = "6f1d1a3e-4000-4000-8000-000000000002"
 VIN_ZONE = "6f1d1a3e-4000-4000-8000-000000000003"
 RULE_AREA = "6f1d1a3e-4000-4000-8000-000000000004"
@@ -145,7 +150,7 @@ def _rect(x0: float, y0: float, x1: float, y1: float) -> list[tuple[float, float
 
 #: Every ``Zone`` field of kicad-tools 0.29.0 for each zone of the fixture, in file
 #: order. A single-layer zone has ``layer`` set and ``layers`` empty; a multi-layer
-#: zone has both.
+#: zone has both. A set stands where kicad-tools releases read the file differently.
 FILE_ZONES: list[dict[str, Any]] = [
     {
         "net_number": 2,
@@ -214,8 +219,9 @@ FILE_ZONES: list[dict[str, Any]] = [
         "filled_polygon_layers": [],
         "priority": 0,
         "min_thickness": 0.25,
-        # the file says ``(clearance 0)``: kicad-tools reads a falsy value as its default
-        "clearance": 0.2,
+        # the file says ``(clearance 0)``: kicad-tools 0.29.0 reads a falsy value as its
+        # 0.2 default, later releases the 0. A set is what any release may report.
+        "clearance": {0.0, 0.2},
         # the rule area has no ``(fill ...)`` block: kicad-tools' defaults
         "thermal_gap": 0.3,
         "thermal_bridge_width": 0.3,
@@ -276,11 +282,11 @@ def fixture_problems(path: str | Path = ZONES_BOARD) -> list[str]:
         if zone is None:
             problems.append(f"{label} is missing")
             continue
-        for f in ZONE_FIELDS:
-            if getattr(zone, f) != want[f]:
-                problems.append(
-                    f"{label}: {f} is {getattr(zone, f)!r}, the fixture has {want[f]!r}"
-                )
+        for f, expected in want.items():
+            got = getattr(zone, f, None)
+            differs = (got not in expected) if isinstance(expected, set) else got != expected
+            if differs:
+                problems.append(f"{label}: {f} is {got!r}, the fixture has {expected!r}")
         row = _lay06(zone)
         if row != _row(n - 1):
             problems.append(f"{label}: LAY-06 row {row!r}, the fixture has {_row(n - 1)!r}")
@@ -288,9 +294,12 @@ def fixture_problems(path: str | Path = ZONES_BOARD) -> list[str]:
 
 
 def test_every_zone_field_kicad_tools_exposes_is_pinned():
-    # A kicad-tools bump that adds a ``Zone`` field fails here: pin it in FILE_ZONES.
-    for want in FILE_ZONES:
-        assert set(want) == set(ZONE_FIELDS)
+    # Fails on a kicad-tools bump that adds a ``Zone`` field: pin it in FILE_ZONES.
+    pinned = set(FILE_ZONES[0])
+    assert all(set(want) == pinned for want in FILE_ZONES)
+    assert pinned <= set(ZONE_FIELDS), pinned - set(ZONE_FIELDS)
+    unpinned = set(ZONE_FIELDS) - pinned
+    assert unpinned <= UNPINNED_ZONE_FIELDS, unpinned - UNPINNED_ZONE_FIELDS
 
 
 def test_kicad_tools_reads_the_zones_fixture_as_the_live_test_expects():
