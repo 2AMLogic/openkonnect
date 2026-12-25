@@ -15,6 +15,7 @@ from openkonnect.backend import BoardRef
 from openkonnect.server import build_server
 from openkonnect.tools import design_rules as design_rules_mod
 from openkonnect.tools.design_rules import design_rules
+from openkonnect.tools.session_status import session_status
 
 from .conftest import FakeBackend, board_ref, make_session
 
@@ -281,6 +282,14 @@ def test_no_project_file_is_created_or_changed(tmp_path, project):
     before = snapshot(tmp_path)
     ok(tmp_path)
     assert snapshot(tmp_path) == before
+
+
+@pytest.mark.parametrize("saved", [True, False], ids=["saved", "never_saved"])
+def test_session_status_says_whether_design_rules_is_supported(tmp_path, saved):
+    ref = board_ref(str(tmp_path), "demo") if saved else BoardRef(None, "", None, None)
+    session = make_session(FakeBackend(open_boards=[[ref]]))
+    capability = session.run_tool(session_status)["capabilities"]["design_rules"]
+    assert capability["supported"] is saved
 
 
 def test_over_mcp(tmp_path):
