@@ -7,8 +7,9 @@ through KiCad's IPC API.
 Part of the **[2AM Logic](https://2amlogic.com)** open PCB stack alongside **[kicad-tools](https://github.com/2AMLogic/kicad-tools)** ([kicad-tools.org](https://kicad-tools.org) — headless CLI, C++ router & tapeout dossiers) and **[pcba-bench](https://github.com/2AMLogic/pcba-bench)** (10-board unattended agentic PCBA benchmark).
 
 > **Status: Phase 0 bootstrap.** The MCP server runs and exposes read-only
-> tools that inspect the session and the open board, plus the save, sync and
-> handoff tools that write files or reload the editor (see [Tools](#tools)).
+> tools that inspect the session and the open board, plus the snapshot, save,
+> sync and handoff tools that write files or reload the editor (see
+> [Tools](#tools)).
 > See [ROADMAP.md](ROADMAP.md) for the plan and
 > [spec/capabilities.md](spec/capabilities.md) for what each tool does.
 
@@ -73,9 +74,11 @@ For clients configured with JSON (Claude Desktop, Cursor and similar):
 | `list_copper` | LAY-05 | The tracks, arcs and vias on the open board, unsaved changes included: session id, kind, net, layer (a via: its drill span), width, endpoints or centre in both frames, length (an arc's true arc length; a via has none), a via's diameter, drill and type, and locked state, plus the total length per net over the filtered items. Optional `net`, `layer`, `box` (frame required; keeps an item when any point it reports is inside) and `locked_only` filters; a filter matching nothing is an empty list, an unknown layer is `invalid_argument`. |
 | `list_zones` | LAY-06 | The copper zones and rule areas on the open board, unsaved changes included: session id, name, net, layers, priority, pad-connection style, filled and locked state; a rule area also lists what it keeps out. Optional `net` and `layer` filters; a filter matching nothing is an empty list, an unknown layer is `invalid_argument`. |
 | `layers_and_stackup` | LAY-07 | The open board's enabled layers (canonical and user names) and its physical build-up as currently set in the editor, unsaved changes included: the stackup top to bottom, per row its kind, layer, user name, enabled flag, thickness and material, with the dielectric type and each sub-layer's `epsilon_r`/`loss_tangent`/thickness where KiCad gives them, plus the copper count and the total thickness. Lengths in millimetres; anything KiCad does not report is `null`. |
+| `design_rules` | LAY-09 | The design rules in the open board's **saved** project files: board minimums, net classes with their patterns and assigned nets, and the `.kicad_dru` custom rules if there are any, with the hash of each file read. Unsaved edits in KiCad's rules dialog are not visible. A value the file does not set is `null` or absent, never a filled-in default. Optional `net_class` filter; optional `rule` filter (a custom rule's name or a board minimum's key); an unknown name is `not_found`. |
 | `show_findings` | SES-09 | Selects in the editor the items that kicad-tools findings (`kct ... --format json`) point at, and reports per finding what resolved, what did not and why, and which findings may be stale. |
 | `save_before_external_write` | SES-04 | Before a `kct` command touches the open board: each document's state before, the action taken (none, saved or refused), and the file and editor hashes to pass to `sync_from_disk`. Refuses a dirty or unknown board unless `allow_save`. See [the handoff protocol](docs/handoff-protocol.md). |
 | `sync_from_disk` | SES-05 | After a `kct` command wrote the board: per document, whether the editor was reloaded from the file and whether unsaved changes were discarded. Refuses, changing nothing, when the editor may hold unsaved work, unless `discard_unsaved`. See [the handoff protocol](docs/handoff-protocol.md). |
+| `snapshot_board` | SES-11 | Writes the open board, unsaved changes included, to a new `.kicad_pcb` for `kct` to analyse, without saving: in `output_dir` (absolute) or a new temporary directory, with copies of the project's `.kicad_pro` and `.kicad_dru`. Returns the snapshot's path, ID, time and hash, the saved file's hash, whether the two differ and by which comparison. Never overwrites a file. If `kct` cannot load the snapshot the call fails with `kicad_tools_failed` and the snapshot is kept. |
 | `run_kct_handoff` | SES-06 | Runs one allow-listed `kct` write command on the open board through the whole protocol (check, save, run, reload only on success) and reports each step and the command's result. See [the handoff protocol](docs/handoff-protocol.md). |
 
 On KiCad 10, `dirty` is always `"unknown"` with `dirty_basis: "none"`: KiCad

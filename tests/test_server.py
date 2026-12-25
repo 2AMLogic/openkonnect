@@ -29,6 +29,7 @@ def test_tool_list():
     assert sorted(by_name) == [
         "board_outline",
         "board_summary",
+        "design_rules",
         "footprint_pads",
         "get_selection",
         "layers_and_stackup",
@@ -42,12 +43,14 @@ def test_tool_list():
         "select_instance",
         "session_status",
         "show_findings",
+        "snapshot_board",
         "sync_from_disk",
     ]
     for name in (
         "board_outline",
         "board_summary",
         "session_status",
+        "design_rules",
         "footprint_pads",
         "get_selection",
         "layers_and_stackup",
@@ -65,6 +68,9 @@ def test_tool_list():
     assert by_name["select_instance"].annotations.destructiveHint is False
     for name in ("save_before_external_write", "sync_from_disk", "run_kct_handoff"):
         assert by_name[name].annotations.readOnlyHint is False
+    # snapshot_board writes new files: not read-only, not destructive.
+    assert by_name["snapshot_board"].annotations.readOnlyHint is False
+    assert by_name["snapshot_board"].annotations.destructiveHint is False
     assert by_name["sync_from_disk"].annotations.destructiveHint is True
     for t in tools.tools:
         assert t.description
