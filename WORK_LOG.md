@@ -5,6 +5,11 @@ Maintained by the Loom Guide role; entries are appended automatically.
 
 ## Entries
 
+### 2026-12-25
+
+- **PR #234**: Remove unread COPPER_KINDS and unused str_list name parameter
+- **Issue #233** (closed): Remove unread COPPER_KINDS constant and unused str_list name parameter
+
 ### 2026-12-21
 
 - **PR #230**: docs: refresh the roadmap to 2026-12-21
