@@ -93,6 +93,9 @@ from openkonnect.tools import (  # noqa: E402
 from openkonnect.tools import (  # noqa: E402
     sync_from_disk as sync_mod,
 )
+from openkonnect.tools import (  # noqa: E402
+    view_state as view_state_mod,
+)
 
 SPEC_PATH = ROOT / "spec" / "capabilities.md"
 README_PATH = ROOT / "README.md"
@@ -319,7 +322,8 @@ def parse_capabilities_spec(
                 "domain_name": DOMAIN_NAMES[domain],
                 "title": raw_title,
                 "clean_title": raw_title.replace("`", ""),
-                "tools": heading_tools,
+                # A live entry lists only what is registered: SES-16 is half built.
+                "tools": [t["name"] for t in matched_live] if is_live else heading_tools,
                 "is_contract": is_contract,
                 "status": "live" if is_live else "specified",
                 "status_label": "Live in Phase 0" if is_live else "Specified",
@@ -1242,6 +1246,16 @@ class WorkbenchBackend:
             "arc_step_deg": 5.0,
         }
 
+    def view_state(self, ref: BoardRef) -> dict[str, Any]:
+        def layer(name: str, user_name: str | None = None) -> dict[str, str]:
+            return {"name": name, "user_name": user_name or name}
+
+        inner_gnd = layer("In1.Cu", "GND.Cu")
+        return {
+            "active_layer": inner_gnd,
+            "visible_layers": [layer("F.Cu"), inner_gnd, layer("B.Cu"), layer("Edge.Cuts")],
+        }
+
     def layers_and_stackup(self, ref: BoardRef) -> dict[str, Any]:
         layer_names = [
             "F.Cu",
@@ -1639,13 +1653,16 @@ def generate_traces(model: dict[str, Any]) -> list[dict[str, Any]]:
         t1_s6 = _run_normalized(
             session.run_tool(design_rules_mod.design_rules), tmp_dir, elapsed_ms=2.0
         )
+        t1_s7 = _run_normalized(
+            session.run_tool(view_state_mod.view_state), tmp_dir, elapsed_ms=1.2
+        )
 
         trace_1 = {
             "id": "trace-01-overview",
-            "index_label": "01 · SES-01 / LAY-01 / LAY-08 / LAY-07 / SES-11 / LAY-09",
+            "index_label": "01 · SES-01 / LAY-01 / LAY-08 / LAY-07 / SES-11 / LAY-09 / SES-16",
             "name": "Session & 4L Board Overview",
             "short_desc": (
-                "Probe KiCad 10 IPC socket, live 4L summary, outline, stackup & snapshot."
+                "Probe the IPC socket, live 4L summary, outline, stackup, snapshot, rules, view."
             ),
             "steps": [
                 {
@@ -1863,6 +1880,39 @@ def generate_traces(model: dict[str, Any]) -> list[dict[str, Any]]:
                         "show_airwires": False,
                         "highlight_outline": False,
                         "dirty_badge": {"tone": "cyan", "label": "source: saved_file"},
+                    },
+                },
+                {
+                    "step_num": 7,
+                    "label": "view_state",
+                    "tool": "view_state",
+                    "spec_id": "SES-16",
+                    "ipc_badge": {"state": "ready", "text": "IPC: REACHABLE · KiCad 10.0.7"},
+                    "narrative": (
+                        "Reads which layer the engineer is working on (In1.Cu, renamed GND.Cu) "
+                        "and which layers are visible, named as layers_and_stackup names them."
+                    ),
+                    "request": {
+                        "method": "tools/call",
+                        "params": {"name": "view_state", "arguments": {}},
+                    },
+                    "response": t1_s7,
+                    "protocol_notes": [
+                        {
+                            "title": "Read Half Only, No Viewport",
+                            "contract": "SES-16",
+                            "body": (
+                                "Changes nothing. Zoom and position are not reported because "
+                                "KiCad documents no API for them; setting layers is not built."
+                            ),
+                        },
+                    ],
+                    "canvas_state": {
+                        "ipc_mode": "reachable",
+                        "routed_can": False,
+                        "show_airwires": False,
+                        "highlight_outline": False,
+                        "dirty_badge": {"tone": "cyan", "label": "active: In1.Cu (GND.Cu)"},
                     },
                 },
             ],

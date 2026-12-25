@@ -404,6 +404,14 @@ class EditorFake(FakeBackend):
                 },
             },
         ]
+        #: active and visible layers in the backend's ``view_state`` form (SES-16).
+        self.view: dict[str, Any] = {
+            "active_layer": {"name": "F.Cu", "user_name": "F.Cu"},
+            "visible_layers": [
+                {"name": "F.Cu", "user_name": "F.Cu"},
+                {"name": "Edge.Cuts", "user_name": "Edge.Cuts"},
+            ],
+        }
         #: the board outline in the backend's ``outline`` form (LAY-08). The default
         #: is ``tests/fixtures/selection.kicad_pcb``: one 100,50-140,75 mm gr_rect.
         self.outline_data: dict[str, Any] = {
@@ -645,6 +653,13 @@ class EditorFake(FakeBackend):
             "layers": [dict(layer) for layer in d["layers"]],
             "copper_layers": d["copper_layers"],
             "stackup": [dict(row) for row in d["stackup"]],
+        }
+
+    def view_state(self, ref: BoardRef) -> dict[str, Any]:
+        self.calls.append("view_state")
+        return {
+            "active_layer": dict(self.view["active_layer"]),
+            "visible_layers": [dict(layer) for layer in self.view["visible_layers"]],
         }
 
     def outline(self, ref: BoardRef) -> dict[str, Any]:

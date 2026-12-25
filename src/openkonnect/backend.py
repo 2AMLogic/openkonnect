@@ -28,6 +28,7 @@ from .backend_readers import (
     _selected_ids,
     _selection,
     _set_selection,
+    _view_state,
     _zones,
 )
 
@@ -152,6 +153,17 @@ class IpcBackend(Protocol):
         with each sub-layer ``{"material", "epsilon_r", "loss_tangent", "thickness_nm"}``
         (thickness None when unreported; the other fields None when unset). Lengths
         in nanometres.
+        """
+        ...
+
+    def view_state(self, ref: BoardRef) -> dict[str, Any]:
+        """The editor's active and visible layers (SES-16, read half), as plain data.
+
+        Returns ``{"active_layer": layer, "visible_layers": [layer, ...]}``, the
+        visible layers in the order KiCad gives them, enabled on the board or not.
+        Each layer is ``{"name": canonical, "user_name": ...}`` as in
+        :meth:`layers_and_stackup`. A layer value the client cannot name is
+        ``{"name": None, "user_name": None, "kicad_layer_value": int}``.
         """
         ...
 
@@ -388,6 +400,9 @@ class KipyBackend:
 
     def layers_and_stackup(self, ref: BoardRef) -> dict[str, Any]:
         return _layers_and_stackup(self, ref)
+
+    def view_state(self, ref: BoardRef) -> dict[str, Any]:
+        return _view_state(self, ref)
 
     def outline(self, ref: BoardRef) -> dict[str, Any]:
         return _outline(self, ref)
