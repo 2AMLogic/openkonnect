@@ -243,7 +243,12 @@ def test_unsaved_board_status_always_answers_with_no_path():
     assert doc["open"] is True
     caps = r["capabilities"]
     assert caps["board_summary"] == {"supported": True}
-    for tool in ("save_before_external_write", "sync_from_disk", "run_kct_handoff"):
+    for tool in (
+        "save_before_external_write",
+        "sync_from_disk",
+        "run_kct_handoff",
+        "snapshot_board",
+    ):
         assert caps[tool]["supported"] is False
         assert caps[tool]["error_code"] == "no_document"
         assert "never been saved" in caps[tool]["reason"]

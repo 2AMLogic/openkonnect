@@ -8,6 +8,8 @@ Selection and findings (#5): ``get_selection`` (SES-08, read-only) and
 ``list_nets`` (LAY-04), ``list_copper`` (LAY-05), ``list_zones`` (LAY-06),
 ``layers_and_stackup`` (LAY-07), ``footprint_pads`` (LAY-03) and
 ``board_outline`` (LAY-08), read-only.
+``snapshot_board`` (SES-11) writes new files only: the editor and the saved
+board are untouched.
 """
 
 from __future__ import annotations
@@ -36,6 +38,7 @@ from .tools import run_kct_handoff as handoff_mod
 from .tools import save_before_external_write as save_mod
 from .tools import session_status as session_status_mod
 from .tools import show_findings as show_findings_mod
+from .tools import snapshot_board as snapshot_mod
 from .tools import sync_from_disk as sync_mod
 
 INSTRUCTIONS = (
@@ -50,6 +53,8 @@ _READ_ONLY = ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorld
 _SAVES = ToolAnnotations(readOnlyHint=False, destructiveHint=False, openWorldHint=False)
 #: Changes only the editor selection: no document change, nothing lost.
 _SELECTS = ToolAnnotations(readOnlyHint=False, destructiveHint=False, openWorldHint=False)
+#: Writes new files and nothing else: no document change, nothing overwritten.
+_SNAPSHOTS = ToolAnnotations(readOnlyHint=False, destructiveHint=False, openWorldHint=False)
 #: Reloading can discard unsaved editor state (only with discard_unsaved).
 _RELOADS = ToolAnnotations(readOnlyHint=False, destructiveHint=True, openWorldHint=False)
 
@@ -182,6 +187,16 @@ def build_server(session: Session | None = None) -> FastMCP:
                 s, documents, discard_unsaved, expected_hash, editor_hash
             )
         )
+
+    @tool(snapshot_mod.DESCRIPTION, _SNAPSHOTS)
+    async def snapshot_board(output_dir: str | None = None) -> CallToolResult:
+        # Not wrapped in run_tool: the capture is bounded by it inside, and the
+        # kct load check by its own timeout with the session lock free.
+        payload = await anyio.to_thread.run_sync(
+            lambda: snapshot_mod.snapshot_board(session, output_dir),
+            abandon_on_cancel=True,
+        )
+        return _to_result(payload)
 
     @tool(handoff_mod.DESCRIPTION, _RELOADS)
     async def run_kct_handoff(
