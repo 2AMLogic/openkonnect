@@ -30,7 +30,6 @@ DESCRIPTION = (
 def parse_entries(refs: Any) -> list[str]:
     """The ``refs`` argument as a list of non-empty strings; a bare string is one entry."""
     entries = str_list(
-        "refs",
         refs,
         message="refs must be a non-empty list of 'REF' or 'REF.PAD' values.",
         required=True,

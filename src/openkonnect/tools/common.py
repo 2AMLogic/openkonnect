@@ -94,7 +94,6 @@ def check_str(name: str, value: Any) -> str | None:
 
 
 def str_list(
-    name: str,
     value: Any,
     *,
     message: str,

@@ -54,7 +54,7 @@ def parse_refs(refs: Any) -> set[str] | None:
     """Return explicit reference designators, or None for an empty filter."""
     if refs == "":
         return None
-    items = str_list("refs", refs, message="refs must be a list of reference designators.")
+    items = str_list(refs, message="refs must be a list of reference designators.")
     return set(items) if items else None
 
 
