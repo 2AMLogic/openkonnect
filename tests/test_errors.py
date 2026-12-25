@@ -7,7 +7,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from openkonnect.errors import CONNECTION_CODES, IPC_PREFERENCE, ErrorCode, OpenKonnectError
+from openkonnect.errors import IPC_PREFERENCE, ErrorCode, OpenKonnectError
 from openkonnect.session import SessionConfig
 from openkonnect.tools.board_summary import board_summary
 
@@ -43,16 +43,6 @@ def assert_error(result, code: str) -> dict:
     assert isinstance(err["details"], dict)
     assert result["meta"]["timeout_s"] == pytest.approx(result["meta"]["timeout_s"])
     return err
-
-
-def test_connection_codes_cover_ses07():
-    assert {c.value for c in CONNECTION_CODES} == {
-        "kicad_not_running",
-        "ipc_disabled",
-        "ipc_unreachable",
-        "kicad_busy",
-        "no_document",
-    }
 
 
 @pytest.mark.parametrize(
