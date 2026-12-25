@@ -7,8 +7,9 @@ through KiCad's IPC API.
 Part of the **[2AM Logic](https://2amlogic.com)** open PCB stack alongside **[kicad-tools](https://github.com/2AMLogic/kicad-tools)** ([kicad-tools.org](https://kicad-tools.org) — headless CLI, C++ router & tapeout dossiers) and **[pcba-bench](https://github.com/2AMLogic/pcba-bench)** (10-board unattended agentic PCBA benchmark).
 
 > **Status: Phase 0 bootstrap.** The MCP server runs and exposes read-only
-> tools that inspect the session and the open board, plus the save, sync and
-> handoff tools that write files or reload the editor (see [Tools](#tools)).
+> tools that inspect the session and the open board, plus the snapshot, save,
+> sync and handoff tools that write files or reload the editor (see
+> [Tools](#tools)).
 > See [ROADMAP.md](ROADMAP.md) for the plan and
 > [spec/capabilities.md](spec/capabilities.md) for what each tool does.
 
@@ -75,6 +76,7 @@ For clients configured with JSON (Claude Desktop, Cursor and similar):
 | `show_findings` | SES-09 | Selects in the editor the items that kicad-tools findings (`kct ... --format json`) point at, and reports per finding what resolved, what did not and why, and which findings may be stale. |
 | `save_before_external_write` | SES-04 | Before a `kct` command touches the open board: each document's state before, the action taken (none, saved or refused), and the file and editor hashes to pass to `sync_from_disk`. Refuses a dirty or unknown board unless `allow_save`. See [the handoff protocol](docs/handoff-protocol.md). |
 | `sync_from_disk` | SES-05 | After a `kct` command wrote the board: per document, whether the editor was reloaded from the file and whether unsaved changes were discarded. Refuses, changing nothing, when the editor may hold unsaved work, unless `discard_unsaved`. See [the handoff protocol](docs/handoff-protocol.md). |
+| `snapshot_board` | SES-11 | Writes the open board, unsaved changes included, to a new `.kicad_pcb` for `kct` to analyse, without saving: in `output_dir` (absolute) or a new temporary directory, with copies of the project's `.kicad_pro` and `.kicad_dru`. Returns the snapshot's path, ID, time and hash, the saved file's hash, whether the two differ and by which comparison. Never overwrites a file. If `kct` cannot load the snapshot the call fails with `kicad_tools_failed` and the snapshot is kept. |
 | `run_kct_handoff` | SES-06 | Runs one allow-listed `kct` write command on the open board through the whole protocol (check, save, run, reload only on success) and reports each step and the command's result. See [the handoff protocol](docs/handoff-protocol.md). |
 
 On KiCad 10, `dirty` is always `"unknown"` with `dirty_basis: "none"`: KiCad

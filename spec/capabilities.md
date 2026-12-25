@@ -584,6 +584,19 @@ control, and grouping edits into transactions. Every entry here is live-editor.
   `kicad_tools_failed` if kicad-tools cannot load the snapshot. The snapshot is
   then kept for diagnosis, and the error points to it.
 - **Sources:** P-D4, P-R1.
+- **Status:** built.
+- **As built:** the output directory, when given, is an absolute path and is
+  created if missing. The snapshot is `<board stem>-snapshot-<id>.kicad_pcb`,
+  so it never takes the board's own name, and no existing file is overwritten.
+  `.kicad_pro` and `.kicad_dru` are copied under the same stem, as saved on
+  disk; each is listed as copied or missing. `differs` is `false` when the
+  snapshot is byte-identical to the saved file, or equal under the measured
+  token comparison (`comparison` says `bytes` or `canonical`); `true` means only
+  "not shown equal", not that the user edited; `unknown` means the file is gone.
+  The load check is `kct pcb summary`, bounded at 60 s: a longer load is
+  `timeout`, with the complete snapshot kept. A board KiCad will not serve as
+  text is `unsupported_on_this_kicad`, and nothing is written. Old snapshots are
+  not cleaned up. Not yet run against a live KiCad.
 
 ### SES-12 `compare_with_disk`
 - **Class:** live-editor · **kicad-tools:** already in kicad-tools (`kct pcb

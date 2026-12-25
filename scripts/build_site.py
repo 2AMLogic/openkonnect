@@ -82,6 +82,9 @@ from openkonnect.tools import (  # noqa: E402
     show_findings as show_findings_mod,
 )
 from openkonnect.tools import (  # noqa: E402
+    snapshot_board as snapshot_mod,
+)
+from openkonnect.tools import (  # noqa: E402
     sync_from_disk as sync_mod,
 )
 
@@ -1541,6 +1544,7 @@ def generate_traces(model: dict[str, Any]) -> list[dict[str, Any]]:
         tempfile.TemporaryDirectory() as tmp_dir,
         patch.object(session_status_mod, "find_kct", lambda: "/usr/local/bin/kct"),
         patch.object(handoff_mod, "find_kct", lambda: "/usr/local/bin/kct"),
+        patch.object(snapshot_mod, "_new_id", lambda _when: "20261225T120000Z-5f3a9c1e"),
     ):
         board_file = Path(tmp_dir) / BOARD_FILENAME
         sch_file = Path(tmp_dir) / f"{BOARD_STEM}.kicad_sch"
@@ -1586,13 +1590,25 @@ def generate_traces(model: dict[str, Any]) -> list[dict[str, Any]]:
             tmp_dir,
             elapsed_ms=1.9,
         )
+        (Path(tmp_dir) / f"{BOARD_STEM}.kicad_pro").write_text("{}\n", encoding="utf-8")
+        t1_s5 = _run_normalized(
+            snapshot_mod.snapshot_board(
+                session,
+                str(Path(tmp_dir) / "snapshots"),
+                runner=lambda _argv, _timeout, _cwd: CommandResult(0, "", ""),
+                kct="/usr/local/bin/kct",
+            ),
+            tmp_dir,
+            elapsed_ms=38.5,
+        )
+        t1_s5["snapshot"]["time"] = "2026-12-25T12:00:00.000+00:00"
 
         trace_1 = {
             "id": "trace-01-overview",
-            "index_label": "01 · SES-01 / LAY-01 / LAY-08 / LAY-07",
+            "index_label": "01 · SES-01 / LAY-01 / LAY-08 / LAY-07 / SES-11",
             "name": "Session & 4L Board Overview",
             "short_desc": (
-                "Probe KiCad 10 IPC socket, live 4L summary, outline loops & FR4 stackup."
+                "Probe KiCad 10 IPC socket, live 4L summary, outline, stackup & snapshot."
             ),
             "steps": [
                 {
@@ -1739,6 +1755,43 @@ def generate_traces(model: dict[str, Any]) -> list[dict[str, Any]]:
                         "show_airwires": False,
                         "highlight_outline": False,
                         "dirty_badge": {"tone": "cyan", "label": "stackup: 4L FR4 · 1.59 mm"},
+                    },
+                },
+                {
+                    "step_num": 5,
+                    "label": "snapshot_board",
+                    "tool": "snapshot_board",
+                    "spec_id": "SES-11",
+                    "ipc_badge": {"state": "ready", "text": "IPC: REACHABLE · KiCad 10.0.7"},
+                    "narrative": (
+                        "Writes the editor's board, unsaved changes included, to a new "
+                        ".kicad_pcb for kct to analyse. The board is not saved."
+                    ),
+                    "request": {
+                        "method": "tools/call",
+                        "params": {
+                            "name": "snapshot_board",
+                            "arguments": {"output_dir": f"{CANONICAL_PROJECT_DIR}/snapshots"},
+                        },
+                    },
+                    "response": t1_s5,
+                    "protocol_notes": [
+                        {
+                            "title": "Differs Is Not The Same As Edited",
+                            "contract": "SES-11",
+                            "body": (
+                                "differs: true means the snapshot is not shown equal to the saved "
+                                "file by the named comparison. Editor text and a KiCad save can "
+                                "differ in form alone."
+                            ),
+                        },
+                    ],
+                    "canvas_state": {
+                        "ipc_mode": "reachable",
+                        "routed_can": False,
+                        "show_airwires": False,
+                        "highlight_outline": False,
+                        "dirty_badge": {"tone": "cyan", "label": "snapshot written, not saved"},
                     },
                 },
             ],

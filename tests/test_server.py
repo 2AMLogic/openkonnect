@@ -41,6 +41,7 @@ def test_tool_list():
         "save_before_external_write",
         "session_status",
         "show_findings",
+        "snapshot_board",
         "sync_from_disk",
     ]
     for name in (
@@ -62,6 +63,9 @@ def test_tool_list():
     assert by_name["show_findings"].annotations.destructiveHint is False
     for name in ("save_before_external_write", "sync_from_disk", "run_kct_handoff"):
         assert by_name[name].annotations.readOnlyHint is False
+    # snapshot_board writes new files: not read-only, not destructive.
+    assert by_name["snapshot_board"].annotations.readOnlyHint is False
+    assert by_name["snapshot_board"].annotations.destructiveHint is False
     assert by_name["sync_from_disk"].annotations.destructiveHint is True
     for t in tools.tools:
         assert t.description
