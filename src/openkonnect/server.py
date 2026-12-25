@@ -1,6 +1,7 @@
 """The MCP server.
 
 Read-only: ``session_status`` (SES-01), ``list_instances`` (SES-02) and ``board_summary`` (LAY-01).
+``select_instance`` (SES-03) changes only which instance the server talks to.
 File sync (#4): ``save_before_external_write`` (SES-04), ``sync_from_disk``
 (SES-05) and ``run_kct_handoff`` (SES-06).
 Selection and findings (#5): ``get_selection`` (SES-08, read-only) and
@@ -38,6 +39,7 @@ from .tools import list_nets as list_nets_mod
 from .tools import list_zones as list_zones_mod
 from .tools import run_kct_handoff as handoff_mod
 from .tools import save_before_external_write as save_mod
+from .tools import select_instance as select_instance_mod
 from .tools import session_status as session_status_mod
 from .tools import show_findings as show_findings_mod
 from .tools import snapshot_board as snapshot_mod
@@ -55,6 +57,8 @@ _READ_ONLY = ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorld
 _SAVES = ToolAnnotations(readOnlyHint=False, destructiveHint=False, openWorldHint=False)
 #: Changes only the editor selection: no document change, nothing lost.
 _SELECTS = ToolAnnotations(readOnlyHint=False, destructiveHint=False, openWorldHint=False)
+#: Changes only which instance the server talks to: nothing in KiCad changes.
+_CHOOSES = ToolAnnotations(readOnlyHint=False, destructiveHint=False, openWorldHint=False)
 #: Writes new files and nothing else: no document change, nothing overwritten.
 _SNAPSHOTS = ToolAnnotations(readOnlyHint=False, destructiveHint=False, openWorldHint=False)
 #: Reloading can discard unsaved editor state (only with discard_unsaved).
@@ -94,6 +98,18 @@ def build_server(session: Session | None = None) -> FastMCP:
         # Not wrapped in run_tool: each socket is bounded by timeout_s on its own.
         payload = await anyio.to_thread.run_sync(
             lambda: list_instances_mod.list_instances(session, socket),
+            abandon_on_cancel=True,
+        )
+        return _to_result(payload)
+
+    @tool(select_instance_mod.DESCRIPTION, _CHOOSES)
+    async def select_instance(
+        endpoint: str | None = None,
+        board_path: str | None = None,
+    ) -> CallToolResult:
+        # Not wrapped in run_tool: each socket is bounded by timeout_s on its own.
+        payload = await anyio.to_thread.run_sync(
+            lambda: select_instance_mod.select_instance(session, endpoint, board_path),
             abandon_on_cancel=True,
         )
         return _to_result(payload)

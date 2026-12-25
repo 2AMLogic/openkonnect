@@ -154,6 +154,7 @@ not yet emitted.
 | `dirty_state_unknown` | Refused because unsaved changes could not be ruled out |
 | `unsupported_on_this_kicad` | The documented API lacks the feature on this version; carries the minimum version when known |
 | `not_found`, `invalid_argument` | Bad input |
+| `ambiguous_reference` | Bad input: a reference matches more than one item |
 | `stale_input` | The input was computed from a board state that has since changed |
 | `save_failed` | KiCad could not save the document, or reported success but the file on disk is unchanged ([SES-04](#ses-04-save_before_external_write)) |
 | `reload_failed` | KiCad rejected the file on reload (for example it does not parse), so the board was not reloaded; `details.editor_state` says whether the editor still holds its previous state ([SES-05](#ses-05-sync_from_disk)) |
@@ -171,7 +172,6 @@ Reserved, not yet emitted:
 
 | Code | Meaning |
 |------|---------|
-| `ambiguous_reference` | Bad input: a reference matches more than one item |
 | `locked_item` | The item is locked and the caller did not allow editing locked items |
 | `kicad_cli_missing`, `kicad_cli_failed` | `kicad-cli` failed or is absent |
 
@@ -297,6 +297,20 @@ control, and grouping edits into transactions. Every entry here is live-editor.
     example after a KiCad restart) fails with `instance_changed` rather than
     acting on the wrong editor.
 - **Sources:** P-D1, P-D2.
+- **As built:** exactly one of `endpoint` or `board_path` (absolute). The
+  candidates are the sockets `list_instances` finds, so when
+  `OPENKONNECT_SOCKET` or `KICAD_API_SOCKET` is set only that one can be
+  selected. The selection is bound to the socket and the instance token. While
+  it stands no other socket is used: a socket that has gone is
+  `ipc_unreachable`, and a changed token or a token mismatch is
+  `instance_changed` (`retryable: false`) on every call until a new selection.
+  A failed selection keeps the earlier one. With `board_path`, one readable
+  match is selected even if another instance could not be checked, and that
+  instance is named in `unchecked_instances` (also in the details of
+  `not_found` and `ambiguous_reference`). There is no way to drop a selection
+  short of restarting the server. A `run_kct_handoff` whose instance is no
+  longer the current one stops with `instance_changed` before it saves or
+  reloads.
 
 ### SES-04 `save_before_external_write`
 - **Class:** live-editor · **kicad-tools:** n/a · **KiCad:** 10.0 (board);
