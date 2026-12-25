@@ -76,6 +76,9 @@ from openkonnect.tools import (  # noqa: E402
     save_before_external_write as save_mod,
 )
 from openkonnect.tools import (  # noqa: E402
+    select_instance as select_instance_mod,
+)
+from openkonnect.tools import (  # noqa: E402
     session_status as session_status_mod,
 )
 from openkonnect.tools import (  # noqa: E402
@@ -2482,12 +2485,17 @@ def generate_traces(model: dict[str, Any]) -> list[dict[str, Any]]:
 
         t5_s3 = _run_normalized(list_instances_mod.list_instances(session), tmp_dir, elapsed_ms=1.5)
         t5_s4 = _run_normalized(
+            select_instance_mod.select_instance(session, endpoint=SOCKET_URL),
+            tmp_dir,
+            elapsed_ms=1.6,
+        )
+        t5_s5 = _run_normalized(
             session.run_tool(session_status_mod.session_status), tmp_dir, elapsed_ms=1.3
         )
 
         trace_5 = {
             "id": "trace-05-diagnostics",
-            "index_label": "05 · SES-07 / SES-01 / SES-02",
+            "index_label": "05 · SES-07 / SES-01 / SES-02 / SES-03",
             "name": "IPC Diagnostics & Recovery",
             "short_desc": (
                 "Recover cleanly from kicad_not_running and ipc_disabled (Enable KiCad API)."
@@ -2593,6 +2601,42 @@ def generate_traces(model: dict[str, Any]) -> list[dict[str, Any]]:
                 },
                 {
                     "step_num": 4,
+                    "label": "select_instance (by endpoint)",
+                    "tool": "select_instance",
+                    "spec_id": "SES-03",
+                    "ipc_badge": {"state": "ready", "text": "IPC: SELECTED · KiCad 10.0.7"},
+                    "narrative": (
+                        "The agent binds later calls to the instance it chose, by the "
+                        "endpoint list_instances reported or by the board it has open."
+                    ),
+                    "request": {
+                        "method": "tools/call",
+                        "params": {
+                            "name": "select_instance",
+                            "arguments": {"endpoint": SOCKET_URL},
+                        },
+                    },
+                    "response": t5_s4,
+                    "protocol_notes": [
+                        {
+                            "title": "No Silent Switch",
+                            "contract": "SES-03",
+                            "body": (
+                                "If the selected instance restarts or another one answers, "
+                                "every call fails with instance_changed until the agent "
+                                "selects again."
+                            ),
+                        },
+                    ],
+                    "canvas_state": {
+                        "ipc_mode": "reachable",
+                        "routed_can": True,
+                        "highlight_outline": True,
+                        "dirty_badge": {"tone": "cyan", "label": "selected: 1 instance"},
+                    },
+                },
+                {
+                    "step_num": 5,
                     "label": "session_status (reachable)",
                     "tool": "session_status",
                     "spec_id": "SES-01",
@@ -2605,7 +2649,7 @@ def generate_traces(model: dict[str, Any]) -> list[dict[str, Any]]:
                         "method": "tools/call",
                         "params": {"name": "session_status", "arguments": {}},
                     },
-                    "response": t5_s4,
+                    "response": t5_s5,
                     "protocol_notes": [
                         {
                             "title": "Instance Token Pinning",

@@ -30,6 +30,7 @@ class ErrorCode(str, Enum):
     DOCUMENT_DIRTY = "document_dirty"
     DIRTY_STATE_UNKNOWN = "dirty_state_unknown"
     NOT_FOUND = "not_found"
+    AMBIGUOUS_REFERENCE = "ambiguous_reference"
     STALE_INPUT = "stale_input"
     SAVE_FAILED = "save_failed"
     RELOAD_FAILED = "reload_failed"
@@ -62,6 +63,7 @@ _RETRYABLE = {
     ErrorCode.DOCUMENT_DIRTY: False,
     ErrorCode.DIRTY_STATE_UNKNOWN: False,
     ErrorCode.NOT_FOUND: False,
+    ErrorCode.AMBIGUOUS_REFERENCE: False,
     ErrorCode.STALE_INPUT: False,
     ErrorCode.SAVE_FAILED: False,
     ErrorCode.RELOAD_FAILED: False,
@@ -150,6 +152,21 @@ def instance_changed(**details: Any) -> OpenKonnectError:
         "session_status to see the new instance, then retry.",
         details=details,
     )
+
+
+def selected_instance_changed(**details: Any) -> OpenKonnectError:
+    """``instance_changed`` after a ``select_instance``: it lasts until a new selection."""
+    return OpenKonnectError(
+        ErrorCode.INSTANCE_CHANGED,
+        "The selected KiCad instance changed (it restarted, or another instance answered). "
+        "Call select_instance to choose an instance again.",
+        retryable=False,
+        details=details,
+    )
+
+
+def ambiguous_reference(message: str, **details: Any) -> OpenKonnectError:
+    return OpenKonnectError(ErrorCode.AMBIGUOUS_REFERENCE, message, details=details)
 
 
 def no_document(kind: str = "board", **details: Any) -> OpenKonnectError:

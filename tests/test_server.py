@@ -39,6 +39,7 @@ def test_tool_list():
         "list_zones",
         "run_kct_handoff",
         "save_before_external_write",
+        "select_instance",
         "session_status",
         "show_findings",
         "sync_from_disk",
@@ -60,6 +61,8 @@ def test_tool_list():
     # show_findings changes only the editor selection: not read-only, not destructive.
     assert by_name["show_findings"].annotations.readOnlyHint is False
     assert by_name["show_findings"].annotations.destructiveHint is False
+    assert by_name["select_instance"].annotations.readOnlyHint is False
+    assert by_name["select_instance"].annotations.destructiveHint is False
     for name in ("save_before_external_write", "sync_from_disk", "run_kct_handoff"):
         assert by_name[name].annotations.readOnlyHint is False
     assert by_name["sync_from_disk"].annotations.destructiveHint is True
