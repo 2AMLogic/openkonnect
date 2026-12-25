@@ -21,7 +21,9 @@ The seven steps of the handoff protocol (``docs/handoff-protocol.md``):
 7. report.
 
 Each IPC step runs under the normal per-call bound (C-4). The command has its
-own ``timeout_s``, and the session lock is not held while it runs.
+own ``timeout_s``, and the session lock is not held while it runs. Steps 2 and 6
+therefore first check that the session is still on the instance step 1 used, so a
+``select_instance`` made meanwhile cannot redirect the save or the reload.
 """
 
 from __future__ import annotations
@@ -29,7 +31,7 @@ from __future__ import annotations
 import json
 import os
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any
 
 from .. import errors as E
@@ -76,7 +78,29 @@ def _tail(s: str) -> str:
 
 def _status_body(session: Session) -> dict[str, Any]:
     ref = open_boards_or_fail(session)[0]
-    return {"board": {"path": ref.path, "project_dir": ref.project_dir}}
+    return {
+        "board": {"path": ref.path, "project_dir": ref.project_dir},
+        "instance": session.identity,
+    }
+
+
+def _on_instance(
+    instance: dict[str, Any] | None, body: Callable[[Session], dict[str, Any]]
+) -> Callable[[Session], dict[str, Any]]:
+    """``body``, run only if the session is still on ``instance``."""
+
+    def guarded(session: Session) -> dict[str, Any]:
+        if session.identity != instance:
+            raise OpenKonnectError(
+                ErrorCode.INSTANCE_CHANGED,
+                "The handoff's KiCad instance is no longer the current one (another was "
+                "selected, or it restarted), so this step did not run. Select the handoff's "
+                "instance again, check the board file and the editor, then retry.",
+                details={"previous": instance, "current": session.identity},
+            )
+        return body(session)
+
+    return guarded
 
 
 def run_kct_handoff(
@@ -139,9 +163,14 @@ def run_kct_handoff(
         return fail("session_status", r["error"])
     board_path = r["board"]["path"]
     out["board"] = r["board"]
+    instance = r["instance"]
 
     # Step 2: save before the external write.
-    r = session.run_tool(lambda s: save_before_external_write(s, "board", allow_save=allow_save))
+    r = session.run_tool(
+        _on_instance(
+            instance, lambda s: save_before_external_write(s, "board", allow_save=allow_save)
+        )
+    )
     if not r["ok"]:
         steps.append({"step": 2, "name": "save_before_external_write", "outcome": "refused"})
         return fail("save_before_external_write", r["error"])
@@ -260,13 +289,16 @@ def run_kct_handoff(
         else None
     )
     r = session.run_tool(
-        lambda s: sync_from_disk(
-            s,
-            "board",
-            discard_unsaved=discard_unsaved,
-            expected_hash=after["sha256"],
-            editor_hash=saved["editor_sha256"],
-            handoff_snapshot_sha256=snapshot,
+        _on_instance(
+            instance,
+            lambda s: sync_from_disk(
+                s,
+                "board",
+                discard_unsaved=discard_unsaved,
+                expected_hash=after["sha256"],
+                editor_hash=saved["editor_sha256"],
+                handoff_snapshot_sha256=snapshot,
+            ),
         )
     )
     if not r["ok"]:

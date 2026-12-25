@@ -46,6 +46,9 @@ from openkonnect.tools import (  # noqa: E402
     board_summary as board_summary_mod,
 )
 from openkonnect.tools import (  # noqa: E402
+    design_rules as design_rules_mod,
+)
+from openkonnect.tools import (  # noqa: E402
     footprint_pads as footprint_pads_mod,
 )
 from openkonnect.tools import (  # noqa: E402
@@ -76,10 +79,16 @@ from openkonnect.tools import (  # noqa: E402
     save_before_external_write as save_mod,
 )
 from openkonnect.tools import (  # noqa: E402
+    select_instance as select_instance_mod,
+)
+from openkonnect.tools import (  # noqa: E402
     session_status as session_status_mod,
 )
 from openkonnect.tools import (  # noqa: E402
     show_findings as show_findings_mod,
+)
+from openkonnect.tools import (  # noqa: E402
+    snapshot_board as snapshot_mod,
 )
 from openkonnect.tools import (  # noqa: E402
     sync_from_disk as sync_mod,
@@ -1543,6 +1552,34 @@ def _run_normalized(
     return clean
 
 
+def _write_project_rules(project_dir: Path) -> None:
+    """The saved ``.kicad_pro`` and ``.kicad_dru`` that ``design_rules`` reads."""
+    project = {
+        "board": {
+            "design_settings": {
+                "rules": {
+                    "min_clearance": 0.127,
+                    "min_track_width": 0.127,
+                    "min_via_diameter": 0.45,
+                    "min_through_hole_diameter": 0.2,
+                }
+            }
+        },
+        "net_settings": {
+            "classes": [
+                {"name": "Default", "clearance": 0.15, "track_width": 0.2},
+                {"name": "CAN", "diff_pair_width": 0.16, "diff_pair_gap": 0.15},
+            ],
+            "netclass_patterns": [{"netclass": "CAN", "pattern": "*CAN*"}],
+        },
+    }
+    (project_dir / f"{BOARD_STEM}.kicad_pro").write_text(json.dumps(project), encoding="utf-8")
+    (project_dir / f"{BOARD_STEM}.kicad_dru").write_text(
+        '(version 1)\n(rule "Edge keepback"\n  (constraint edge_clearance (min 0.3mm)))\n',
+        encoding="utf-8",
+    )
+
+
 # -- 3. Generate All 5 Realistic Multi-Step Live-Session Traces --------------
 
 
@@ -1555,6 +1592,7 @@ def generate_traces(model: dict[str, Any]) -> list[dict[str, Any]]:
         tempfile.TemporaryDirectory() as tmp_dir,
         patch.object(session_status_mod, "find_kct", lambda: "/usr/local/bin/kct"),
         patch.object(handoff_mod, "find_kct", lambda: "/usr/local/bin/kct"),
+        patch.object(snapshot_mod, "_new_id", lambda _when: "20261225T120000Z-5f3a9c1e"),
     ):
         board_file = Path(tmp_dir) / BOARD_FILENAME
         sch_file = Path(tmp_dir) / f"{BOARD_STEM}.kicad_sch"
@@ -1563,6 +1601,7 @@ def generate_traces(model: dict[str, Any]) -> list[dict[str, Any]]:
         initial_disk = _kicad_disk_sexpr(_kicad_editor_sexpr("saved_revB_baseline"))
         unsaved_editor = _kicad_editor_sexpr("unsaved_can_transceiver_placement")
         board_file.write_text(initial_disk, encoding="utf-8")
+        _write_project_rules(Path(tmp_dir))
 
         ref = BoardRef(
             path=str(board_file),
@@ -1601,15 +1640,29 @@ def generate_traces(model: dict[str, Any]) -> list[dict[str, Any]]:
             elapsed_ms=1.9,
         )
         t1_s5 = _run_normalized(
+            snapshot_mod.snapshot_board(
+                session,
+                str(Path(tmp_dir) / "snapshots"),
+                runner=lambda _argv, _timeout, _cwd: CommandResult(0, "", ""),
+                kct="/usr/local/bin/kct",
+            ),
+            tmp_dir,
+            elapsed_ms=38.5,
+        )
+        t1_s5["snapshot"]["time"] = "2026-12-25T12:00:00.000+00:00"
+        t1_s6 = _run_normalized(
+            session.run_tool(design_rules_mod.design_rules), tmp_dir, elapsed_ms=2.0
+        )
+        t1_s7 = _run_normalized(
             session.run_tool(view_state_mod.view_state), tmp_dir, elapsed_ms=1.2
         )
 
         trace_1 = {
             "id": "trace-01-overview",
-            "index_label": "01 · SES-01 / LAY-01 / LAY-08 / LAY-07 / SES-16",
+            "index_label": "01 · SES-01 / LAY-01 / LAY-08 / LAY-07 / SES-11 / LAY-09 / SES-16",
             "name": "Session & 4L Board Overview",
             "short_desc": (
-                "Probe KiCad 10 IPC socket, live 4L summary, outline, FR4 stackup & view state."
+                "Probe the IPC socket, live 4L summary, outline, stackup, snapshot, rules, view."
             ),
             "steps": [
                 {
@@ -1760,6 +1813,77 @@ def generate_traces(model: dict[str, Any]) -> list[dict[str, Any]]:
                 },
                 {
                     "step_num": 5,
+                    "label": "snapshot_board",
+                    "tool": "snapshot_board",
+                    "spec_id": "SES-11",
+                    "ipc_badge": {"state": "ready", "text": "IPC: REACHABLE · KiCad 10.0.7"},
+                    "narrative": (
+                        "Writes the editor's board, unsaved changes included, to a new "
+                        ".kicad_pcb for kct to analyse. The board is not saved."
+                    ),
+                    "request": {
+                        "method": "tools/call",
+                        "params": {
+                            "name": "snapshot_board",
+                            "arguments": {"output_dir": f"{CANONICAL_PROJECT_DIR}/snapshots"},
+                        },
+                    },
+                    "response": t1_s5,
+                    "protocol_notes": [
+                        {
+                            "title": "Differs Is Not The Same As Edited",
+                            "contract": "SES-11",
+                            "body": (
+                                "differs: true means the snapshot is not shown equal to the saved "
+                                "file by the named comparison. Editor text and a KiCad save can "
+                                "differ in form alone."
+                            ),
+                        },
+                    ],
+                    "canvas_state": {
+                        "ipc_mode": "reachable",
+                        "routed_can": False,
+                        "show_airwires": False,
+                        "highlight_outline": False,
+                        "dirty_badge": {"tone": "cyan", "label": "snapshot written, not saved"},
+                    },
+                },
+                {
+                    "step_num": 6,
+                    "label": "design_rules",
+                    "tool": "design_rules",
+                    "spec_id": "LAY-09",
+                    "ipc_badge": {"state": "ready", "text": "IPC: REACHABLE · KiCad 10.0.7"},
+                    "narrative": (
+                        "Reads the board minimums, net classes and custom rules from the saved "
+                        "project files through kicad-tools, with the hash of each file."
+                    ),
+                    "request": {
+                        "method": "tools/call",
+                        "params": {"name": "design_rules", "arguments": {}},
+                    },
+                    "response": t1_s6,
+                    "protocol_notes": [
+                        {
+                            "title": "Saved Files, Not the Editor",
+                            "contract": "C-8 / LAY-09",
+                            "body": (
+                                "The result is source: 'saved_file'. Unsaved edits in KiCad's "
+                                "rules dialog are not visible on KiCad 10, and values the file "
+                                "does not set are null rather than filled in."
+                            ),
+                        },
+                    ],
+                    "canvas_state": {
+                        "ipc_mode": "reachable",
+                        "routed_can": False,
+                        "show_airwires": False,
+                        "highlight_outline": False,
+                        "dirty_badge": {"tone": "cyan", "label": "source: saved_file"},
+                    },
+                },
+                {
+                    "step_num": 7,
                     "label": "view_state",
                     "tool": "view_state",
                     "spec_id": "SES-16",
@@ -1772,7 +1896,7 @@ def generate_traces(model: dict[str, Any]) -> list[dict[str, Any]]:
                         "method": "tools/call",
                         "params": {"name": "view_state", "arguments": {}},
                     },
-                    "response": t1_s5,
+                    "response": t1_s7,
                     "protocol_notes": [
                         {
                             "title": "Read Half Only, No Viewport",
@@ -2532,12 +2656,17 @@ def generate_traces(model: dict[str, Any]) -> list[dict[str, Any]]:
 
         t5_s3 = _run_normalized(list_instances_mod.list_instances(session), tmp_dir, elapsed_ms=1.5)
         t5_s4 = _run_normalized(
+            select_instance_mod.select_instance(session, endpoint=SOCKET_URL),
+            tmp_dir,
+            elapsed_ms=1.6,
+        )
+        t5_s5 = _run_normalized(
             session.run_tool(session_status_mod.session_status), tmp_dir, elapsed_ms=1.3
         )
 
         trace_5 = {
             "id": "trace-05-diagnostics",
-            "index_label": "05 · SES-07 / SES-01 / SES-02",
+            "index_label": "05 · SES-07 / SES-01 / SES-02 / SES-03",
             "name": "IPC Diagnostics & Recovery",
             "short_desc": (
                 "Recover cleanly from kicad_not_running and ipc_disabled (Enable KiCad API)."
@@ -2643,6 +2772,42 @@ def generate_traces(model: dict[str, Any]) -> list[dict[str, Any]]:
                 },
                 {
                     "step_num": 4,
+                    "label": "select_instance (by endpoint)",
+                    "tool": "select_instance",
+                    "spec_id": "SES-03",
+                    "ipc_badge": {"state": "ready", "text": "IPC: SELECTED · KiCad 10.0.7"},
+                    "narrative": (
+                        "The agent binds later calls to the instance it chose, by the "
+                        "endpoint list_instances reported or by the board it has open."
+                    ),
+                    "request": {
+                        "method": "tools/call",
+                        "params": {
+                            "name": "select_instance",
+                            "arguments": {"endpoint": SOCKET_URL},
+                        },
+                    },
+                    "response": t5_s4,
+                    "protocol_notes": [
+                        {
+                            "title": "No Silent Switch",
+                            "contract": "SES-03",
+                            "body": (
+                                "If the selected instance restarts or another one answers, "
+                                "every call fails with instance_changed until the agent "
+                                "selects again."
+                            ),
+                        },
+                    ],
+                    "canvas_state": {
+                        "ipc_mode": "reachable",
+                        "routed_can": True,
+                        "highlight_outline": True,
+                        "dirty_badge": {"tone": "cyan", "label": "selected: 1 instance"},
+                    },
+                },
+                {
+                    "step_num": 5,
                     "label": "session_status (reachable)",
                     "tool": "session_status",
                     "spec_id": "SES-01",
@@ -2655,7 +2820,7 @@ def generate_traces(model: dict[str, Any]) -> list[dict[str, Any]]:
                         "method": "tools/call",
                         "params": {"name": "session_status", "arguments": {}},
                     },
-                    "response": t5_s4,
+                    "response": t5_s5,
                     "protocol_notes": [
                         {
                             "title": "Instance Token Pinning",

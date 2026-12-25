@@ -57,6 +57,8 @@ _BOARD_TOOLS = (
     "save_before_external_write",
     "sync_from_disk",
     "run_kct_handoff",
+    "snapshot_board",
+    "design_rules",
 )
 
 #: Board tools that also need the board's file, so refuse a never-saved board.
@@ -64,7 +66,12 @@ _FILE_TOOLS = (
     "save_before_external_write",
     "sync_from_disk",
     "run_kct_handoff",
+    "snapshot_board",
+    "design_rules",
 )
+
+#: Board tools that run ``kct``.
+_KCT_TOOLS = ("run_kct_handoff", "snapshot_board")
 
 
 def session_status(session: Session) -> dict[str, Any]:
@@ -126,10 +133,11 @@ def session_status(session: Session) -> dict[str, Any]:
                 "error_code": "no_document",
             }
     elif boards and find_kct() is None:
-        capabilities["run_kct_handoff"] = {
-            "supported": False,
-            "reason": "The kct executable (kicad-tools) was not found on PATH.",
-            "error_code": "kicad_tools_failed",
-        }
+        for tool in _KCT_TOOLS:
+            capabilities[tool] = {
+                "supported": False,
+                "reason": "The kct executable (kicad-tools) was not found on PATH.",
+                "error_code": "kicad_tools_failed",
+            }
     result["capabilities"] = capabilities
     return result

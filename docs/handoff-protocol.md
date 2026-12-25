@@ -609,6 +609,13 @@ Every tool also fails fast with the shared connection errors (SES-07):
 API), `ipc_unreachable`, `kicad_busy`, `timeout`, `instance_changed` and
 `no_document`.
 
+`run_kct_handoff` keeps to one KiCad instance. The session is free while `kct`
+runs, so before the save and before the reload it checks that the current
+instance is still the one step 1 used. If another was selected meanwhile
+(`select_instance`), or KiCad restarted, the step does not run and the result is
+`instance_changed`. At the reload this leaves the command's output in the file
+and the editor not reloaded.
+
 ## Tests
 
 - Unit tests, run in CI against the fake backend:

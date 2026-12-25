@@ -154,6 +154,7 @@ not yet emitted.
 | `dirty_state_unknown` | Refused because unsaved changes could not be ruled out |
 | `unsupported_on_this_kicad` | The documented API lacks the feature on this version; carries the minimum version when known |
 | `not_found`, `invalid_argument` | Bad input |
+| `ambiguous_reference` | Bad input: a reference matches more than one item |
 | `stale_input` | The input was computed from a board state that has since changed |
 | `save_failed` | KiCad could not save the document, or reported success but the file on disk is unchanged ([SES-04](#ses-04-save_before_external_write)) |
 | `reload_failed` | KiCad rejected the file on reload (for example it does not parse), so the board was not reloaded; `details.editor_state` says whether the editor still holds its previous state ([SES-05](#ses-05-sync_from_disk)) |
@@ -171,7 +172,6 @@ Reserved, not yet emitted:
 
 | Code | Meaning |
 |------|---------|
-| `ambiguous_reference` | Bad input: a reference matches more than one item |
 | `locked_item` | The item is locked and the caller did not allow editing locked items |
 | `kicad_cli_missing`, `kicad_cli_failed` | `kicad-cli` failed or is absent |
 
@@ -297,6 +297,20 @@ control, and grouping edits into transactions. Every entry here is live-editor.
     example after a KiCad restart) fails with `instance_changed` rather than
     acting on the wrong editor.
 - **Sources:** P-D1, P-D2.
+- **As built:** exactly one of `endpoint` or `board_path` (absolute). The
+  candidates are the sockets `list_instances` finds, so when
+  `OPENKONNECT_SOCKET` or `KICAD_API_SOCKET` is set only that one can be
+  selected. The selection is bound to the socket and the instance token. While
+  it stands no other socket is used: a socket that has gone is
+  `ipc_unreachable`, and a changed token or a token mismatch is
+  `instance_changed` (`retryable: false`) on every call until a new selection.
+  A failed selection keeps the earlier one. With `board_path`, one readable
+  match is selected even if another instance could not be checked, and that
+  instance is named in `unchecked_instances` (also in the details of
+  `not_found` and `ambiguous_reference`). There is no way to drop a selection
+  short of restarting the server. A `run_kct_handoff` whose instance is no
+  longer the current one stops with `instance_changed` before it saves or
+  reloads.
 
 ### SES-04 `save_before_external_write`
 - **Class:** live-editor · **kicad-tools:** n/a · **KiCad:** 10.0 (board);
@@ -584,6 +598,19 @@ control, and grouping edits into transactions. Every entry here is live-editor.
   `kicad_tools_failed` if kicad-tools cannot load the snapshot. The snapshot is
   then kept for diagnosis, and the error points to it.
 - **Sources:** P-D4, P-R1.
+- **Status:** built.
+- **As built:** the output directory, when given, is an absolute path and is
+  created if missing. The snapshot is `<board stem>-snapshot-<id>.kicad_pcb`,
+  so it never takes the board's own name, and no existing file is overwritten.
+  `.kicad_pro` and `.kicad_dru` are copied under the same stem, as saved on
+  disk; each is listed as copied or missing. `differs` is `false` when the
+  snapshot is byte-identical to the saved file, or equal under the measured
+  token comparison (`comparison` says `bytes` or `canonical`); `true` means only
+  "not shown equal", not that the user edited; `unknown` means the file is gone.
+  The load check is `kct pcb summary`, bounded at 60 s: a longer load is
+  `timeout`, with the complete snapshot kept. A board KiCad will not serve as
+  text is `unsupported_on_this_kicad`, and nothing is written. Old snapshots are
+  not cleaned up. Not yet run against a live KiCad.
 
 ### SES-12 `compare_with_disk`
 - **Class:** live-editor · **kicad-tools:** already in kicad-tools (`kct pcb
@@ -1063,6 +1090,23 @@ state, including unsaved changes. Every edit follows C-6.
 - **Failure modes:** `kicad_tools_failed`; missing project files give
   `no_document`.
 - **Sources:** P-D3, P-T3, P-T7.
+- **As built:** `net_class` and `rule` are the optional inputs, both exact and
+  case-sensitive. The result is `saved_file` (C-8) with the SHA-256 of each file
+  read and three sections: `board_minimums` (the project file's own keys),
+  `net_classes` (with patterns and assigned nets; a value the file does not set
+  is `null`, and a class the file does not define is not invented) and
+  `custom_rules` (every constraint of each rule, values as written with their
+  units, plus the rule's full text; no `.kicad_dru` is `present: false`).
+  `net_class` narrows `net_classes` only. `rule` matches a custom rule's name or
+  a board minimum's key and returns only the matching sections. An unknown name
+  is `not_found`, and a file that changes during the read is `stale_input`.
+  The **kicad-tools** field above is inaccurate as of 0.29.0: `kct mfr`
+  reports manufacturer limits, `kct constraints` checks placement constraints
+  and `kct explain` describes kicad-tools' built-in rule knowledge, and none of
+  them reports the project's own rules. The tool reads them with kicad-tools'
+  project-file and custom-rules loaders instead. The implementer did not write
+  or edit this entry's purpose, inputs, outputs or failure modes
+  (`spec/README.md`).
 
 ### LAY-10 `move_footprints`
 - **Class:** live-editor · **kicad-tools:** the file-level equivalent is

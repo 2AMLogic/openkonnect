@@ -1,6 +1,7 @@
 """The MCP server.
 
 Read-only: ``session_status`` (SES-01), ``list_instances`` (SES-02) and ``board_summary`` (LAY-01).
+``select_instance`` (SES-03) changes only which instance the server talks to.
 File sync (#4): ``save_before_external_write`` (SES-04), ``sync_from_disk``
 (SES-05) and ``run_kct_handoff`` (SES-06).
 Selection and findings (#5): ``get_selection`` (SES-08, read-only) and
@@ -8,6 +9,9 @@ Selection and findings (#5): ``get_selection`` (SES-08, read-only) and
 ``list_nets`` (LAY-04), ``list_copper`` (LAY-05), ``list_zones`` (LAY-06),
 ``layers_and_stackup`` (LAY-07), ``footprint_pads`` (LAY-03),
 ``board_outline`` (LAY-08) and ``view_state`` (SES-16, read half), read-only.
+``design_rules`` (LAY-09), read-only, from the saved project files.
+``snapshot_board`` (SES-11) writes new files only: the editor and the saved
+board are untouched.
 """
 
 from __future__ import annotations
@@ -24,6 +28,7 @@ from . import __version__
 from .session import Session
 from .tools import board_outline as board_outline_mod
 from .tools import board_summary as board_summary_mod
+from .tools import design_rules as design_rules_mod
 from .tools import footprint_pads as footprint_pads_mod
 from .tools import get_selection as get_selection_mod
 from .tools import layers_and_stackup as layers_and_stackup_mod
@@ -34,8 +39,10 @@ from .tools import list_nets as list_nets_mod
 from .tools import list_zones as list_zones_mod
 from .tools import run_kct_handoff as handoff_mod
 from .tools import save_before_external_write as save_mod
+from .tools import select_instance as select_instance_mod
 from .tools import session_status as session_status_mod
 from .tools import show_findings as show_findings_mod
+from .tools import snapshot_board as snapshot_mod
 from .tools import sync_from_disk as sync_mod
 from .tools import view_state as view_state_mod
 
@@ -51,6 +58,10 @@ _READ_ONLY = ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorld
 _SAVES = ToolAnnotations(readOnlyHint=False, destructiveHint=False, openWorldHint=False)
 #: Changes only the editor selection: no document change, nothing lost.
 _SELECTS = ToolAnnotations(readOnlyHint=False, destructiveHint=False, openWorldHint=False)
+#: Changes only which instance the server talks to: nothing in KiCad changes.
+_CHOOSES = ToolAnnotations(readOnlyHint=False, destructiveHint=False, openWorldHint=False)
+#: Writes new files and nothing else: no document change, nothing overwritten.
+_SNAPSHOTS = ToolAnnotations(readOnlyHint=False, destructiveHint=False, openWorldHint=False)
 #: Reloading can discard unsaved editor state (only with discard_unsaved).
 _RELOADS = ToolAnnotations(readOnlyHint=False, destructiveHint=True, openWorldHint=False)
 
@@ -88,6 +99,18 @@ def build_server(session: Session | None = None) -> FastMCP:
         # Not wrapped in run_tool: each socket is bounded by timeout_s on its own.
         payload = await anyio.to_thread.run_sync(
             lambda: list_instances_mod.list_instances(session, socket),
+            abandon_on_cancel=True,
+        )
+        return _to_result(payload)
+
+    @tool(select_instance_mod.DESCRIPTION, _CHOOSES)
+    async def select_instance(
+        endpoint: str | None = None,
+        board_path: str | None = None,
+    ) -> CallToolResult:
+        # Not wrapped in run_tool: each socket is bounded by timeout_s on its own.
+        payload = await anyio.to_thread.run_sync(
+            lambda: select_instance_mod.select_instance(session, endpoint, board_path),
             abandon_on_cancel=True,
         )
         return _to_result(payload)
@@ -154,6 +177,13 @@ def build_server(session: Session | None = None) -> FastMCP:
     async def view_state() -> CallToolResult:
         return await run(view_state_mod.view_state)
 
+    @tool(design_rules_mod.DESCRIPTION, _READ_ONLY)
+    async def design_rules(
+        net_class: str | None = None,
+        rule: str | None = None,
+    ) -> CallToolResult:
+        return await run(lambda s: design_rules_mod.design_rules(s, net_class, rule))
+
     @tool(show_findings_mod.DESCRIPTION, _SELECTS)
     async def show_findings(
         findings: list[Any] | dict[str, Any] | str,
@@ -187,6 +217,16 @@ def build_server(session: Session | None = None) -> FastMCP:
                 s, documents, discard_unsaved, expected_hash, editor_hash
             )
         )
+
+    @tool(snapshot_mod.DESCRIPTION, _SNAPSHOTS)
+    async def snapshot_board(output_dir: str | None = None) -> CallToolResult:
+        # Not wrapped in run_tool: the capture is bounded by it inside, and the
+        # kct load check by its own timeout with the session lock free.
+        payload = await anyio.to_thread.run_sync(
+            lambda: snapshot_mod.snapshot_board(session, output_dir),
+            abandon_on_cancel=True,
+        )
+        return _to_result(payload)
 
     @tool(handoff_mod.DESCRIPTION, _RELOADS)
     async def run_kct_handoff(

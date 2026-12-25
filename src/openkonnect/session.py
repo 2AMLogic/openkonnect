@@ -12,7 +12,8 @@ single connection). It provides:
   ``kicad_busy`` retries and maps client exceptions onto C-3 codes;
 * :meth:`Session.run_tool`, which runs a whole tool body on a worker thread
   under a hard wall-clock bound (C-4) and wraps the result in the common
-  envelope (``ok``, ``error``, ``meta``).
+  envelope (``ok``, ``error``, ``meta``);
+* :meth:`Session.select`, which binds later calls to one instance (SES-03).
 
 The SES-01 dirty-state tri-state and file fingerprints that the file-sync
 tools (#4) share are in :mod:`openkonnect.board_state`, which takes a
@@ -123,6 +124,16 @@ class Probe:
 
 
 @dataclass
+class Selection:
+    """The instance the agent chose (SES-03). It outlives the connection."""
+
+    socket: str
+    token: str
+    #: Set once a different instance has answered. Only a new selection clears it.
+    lost: bool = False
+
+
+@dataclass
 class CallMeta:
     busy_retries: int = 0
     requests: int = 0
@@ -130,6 +141,17 @@ class CallMeta:
 
 
 # -- the session ---------------------------------------------------------------
+
+
+def is_busy(exc: BaseException | None) -> bool:
+    """True for the KiCad answers that are retried and end in ``kicad_busy``."""
+    from kipy.errors import ApiError
+    from kipy.proto.common import ApiStatusCode
+
+    return isinstance(exc, ApiError) and exc.code in (
+        ApiStatusCode.AS_BUSY,
+        ApiStatusCode.AS_NOT_READY,
+    )
 
 
 def _is_timeout(exc: BaseException) -> bool:
@@ -162,6 +184,7 @@ class Session:
         self._sleep = sleep
         self._backend: IpcBackend | None = None
         self._identity: tuple[str, str | None] | None = None
+        self._selection: Selection | None = None
         self._lock = threading.Lock()
         self._local = threading.local()
 
@@ -201,8 +224,39 @@ class Session:
         socket, token = self._identity
         return {"socket": socket, "pid": socket_pid(socket), "token": token}
 
+    def select(self, socket: str, token: str) -> None:
+        """Bind every later call to the instance at ``socket`` holding ``token``.
+
+        Waits for a running call to finish, for at most ``timeout_s``; if it
+        does not, raises ``timeout`` and leaves the earlier selection in place.
+        """
+        if not self._lock.acquire(timeout=self.config.timeout_s):
+            raise E.timeout(
+                self.config.timeout_s, reason="a previous request to KiCad is still pending"
+            )
+        try:
+            self.reset()
+            self._selection = Selection(socket, token)
+            self._identity = (socket, token)
+        finally:
+            self._lock.release()
+
+    def _selection_lost(self, **details: Any) -> OpenKonnectError:
+        """Mark the selection lost and return the error every later call gets."""
+        assert self._selection is not None
+        self._selection.lost = True
+        self.reset()
+        return E.selected_instance_changed(
+            selected={"socket": self._selection.socket, "token": self._selection.token},
+            **details,
+        )
+
     def _check_identity(self, backend: IpcBackend) -> None:
         current = (backend.socket, backend.instance_token())
+        if self._selection is not None:
+            if current != (self._selection.socket, self._selection.token):
+                raise self._selection_lost(current={"socket": current[0], "token": current[1]})
+            return
         previous = self._identity
         self._identity = current
         if previous is None:
@@ -231,7 +285,7 @@ class Session:
             try:
                 return op(backend)
             except ApiError as e:
-                if e.code in (ApiStatusCode.AS_BUSY, ApiStatusCode.AS_NOT_READY):
+                if is_busy(e):
                     pause = self.config.busy_backoff_s
                     if attempts > self.config.busy_retries or self._remaining() <= pause:
                         raise E.kicad_busy(
@@ -241,6 +295,8 @@ class Session:
                     self._sleep(pause)
                     continue
                 if e.code == ApiStatusCode.AS_TOKEN_MISMATCH:
+                    if self._selection is not None:
+                        raise self._selection_lost(kicad_message=str(e)) from None
                     old = self._identity
                     self._identity = None
                     self.reset()
@@ -271,19 +327,53 @@ class Session:
 
     # -- classification ----------------------------------------------------------
 
+    def _host_hints(
+        self, sockets: list[str] | None, include_config: bool
+    ) -> tuple[bool | str, bool | None]:
+        running = self._process_probe()
+        need_config = include_config or (not sockets and running is True)
+        cfg = self._config_probe() if need_config else None
+        return "unknown" if running is None else running, cfg
+
+    @staticmethod
+    def _no_socket_reason(running: bool | str, cfg: bool | None) -> OpenKonnectError:
+        if running is False:
+            return E.kicad_not_running(process_found=False, socket_found=False)
+        if running is True:
+            if cfg is True:
+                return E.ipc_unreachable(
+                    "KiCad is running and its API preference is saved as on, but no "
+                    "API socket exists. Restart KiCad so the setting takes effect.",
+                    process_found=True,
+                    socket_found=False,
+                    api_enabled_in_config=True,
+                )
+            return E.ipc_disabled(process_found=True, socket_found=False, api_enabled_in_config=cfg)
+        return E.ipc_unreachable(
+            "No KiCad API socket was found, and openkonnect could not tell whether "
+            "KiCad is not running or is running with its API disabled. Start KiCad "
+            f"and turn on '{E.IPC_PREFERENCE}'.",
+            process_found="unknown",
+            socket_found=False,
+            ambiguous_between=["kicad_not_running", "ipc_disabled"],
+        )
+
+    def no_socket_error(self) -> OpenKonnectError:
+        """The SES-07 code for a host on which no API socket was found."""
+        return self._no_socket_reason(*self._host_hints([], False))
+
     def probe(self, *, include_config: bool = True) -> Probe:
         """Classify the connection. Not-running / disabled / unreachable are data.
 
         With include_config=False, read the saved preference only to classify a failure.
         Raises only ``kicad_busy``, ``timeout`` and ``instance_changed``.
-        """
-        sockets = self._socket_finder(self.config.socket)
 
-        def host_hints() -> tuple[bool | str, bool | None]:
-            running = self._process_probe()
-            need_config = include_config or (not sockets and running is True)
-            cfg = self._config_probe() if need_config else None
-            return "unknown" if running is None else running, cfg
+        With a selection (SES-03), only the selected socket is tried.
+        """
+        selection = self._selection
+        if selection is not None and selection.lost:
+            raise self._selection_lost()
+        sockets = self._socket_finder(self.config.socket)
 
         def down(reason: OpenKonnectError, socket: str | None = None) -> Probe:
             self.reset()
@@ -298,44 +388,31 @@ class Session:
             )
 
         if sockets is not None and not sockets:
-            running, cfg = host_hints()
-            if running is False:
-                return down(E.kicad_not_running(process_found=False, socket_found=False))
-            if running is True:
-                if cfg is True:
-                    return down(
-                        E.ipc_unreachable(
-                            "KiCad is running and its API preference is saved as on, but no "
-                            "API socket exists. Restart KiCad so the setting takes effect.",
-                            process_found=True,
-                            socket_found=False,
-                            api_enabled_in_config=True,
-                        )
-                    )
-                return down(
-                    E.ipc_disabled(
-                        process_found=True, socket_found=False, api_enabled_in_config=cfg
-                    )
-                )
-            return down(
-                E.ipc_unreachable(
-                    "No KiCad API socket was found, and openkonnect could not tell whether "
-                    "KiCad is not running or is running with its API disabled. Start KiCad "
-                    f"and turn on '{E.IPC_PREFERENCE}'.",
-                    process_found="unknown",
-                    socket_found=False,
-                    ambiguous_between=["kicad_not_running", "ipc_disabled"],
-                )
-            )
+            running, cfg = self._host_hints(sockets, include_config)
+            return down(self._no_socket_reason(running, cfg))
 
-        socket = choose_socket(sockets) if sockets else (self.config.socket or default_socket())
+        if selection is None:
+            socket = choose_socket(sockets) if sockets else (self.config.socket or default_socket())
+        else:
+            socket = selection.socket
+            if sockets is not None and socket not in sockets:
+                running, cfg = self._host_hints(sockets, include_config)
+                return down(
+                    E.ipc_unreachable(
+                        "The selected KiCad instance's API socket is gone, so nothing was "
+                        "done. Call select_instance to choose another instance.",
+                        socket=socket,
+                        selected=True,
+                    ),
+                    socket,
+                )
         backend = self._connect(socket)
         try:
             self.call(lambda b: b.ping(), backend=backend)
         except OpenKonnectError as err:
             if err.code is not ErrorCode.IPC_UNREACHABLE:
                 raise
-            running, cfg = host_hints()
+            running, cfg = self._host_hints(sockets, include_config)
             if running is False:
                 return down(E.kicad_not_running(process_found=False, stale_socket=socket), socket)
             if sockets is None and running is True and cfg is False:

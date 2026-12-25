@@ -53,6 +53,10 @@ These come from the spec's
 | G2 | A check limited to a region or a set of references (`kct check --only` limits *which* checks run, not *where*) | REV-07 | [2AMLogic/kicad-tools#8016](https://github.com/2AMLogic/kicad-tools/issues/8016) (completed: `kct check --bbox/--refs/--nets`, shipped in 0.25) |
 | G3 | A semantic diff between two board files | SES-12 | [2AMLogic/kicad-tools#6417](https://github.com/2AMLogic/kicad-tools/issues/6417) (completed: `kct pcb diff OLD NEW`, shipped in 0.24) |
 | G4 | Plot, 3D and alternative fabrication exports (PDF and SVG plots, STEP, IPC-2581, ODB++) | MFG-03 | [2AMLogic/kicad-tools#8017](https://github.com/2AMLogic/kicad-tools/issues/8017) (completed: `kct export-formats`, shipped in 0.25) |
+| — | A project-file reader for the board minimums: `get_rule_defaults` reads `board.design_settings.rules.defaults`, where nothing writes them. `design_rules` is not blocked; it reads `design_settings.rules` from the loaded project | LAY-09 | [2AMLogic/kicad-tools#11907](https://github.com/2AMLogic/kicad-tools/issues/11907) (open) |
+
+The row without a `G` ID was found while building LAY-09 and is not in the
+spec's gap table.
 
 G3 was not filed again. kicad-tools already ships it as `kct pcb diff`, which
 pairs items by reference, by normalised content and by uuid, and has JSON
