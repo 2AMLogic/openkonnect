@@ -40,18 +40,6 @@ class ErrorCode(str, Enum):
     INTERNAL = "internal_error"
 
 
-#: The codes SES-07 requires every tool except ``session_status`` to check
-#: before doing any work.
-CONNECTION_CODES = frozenset(
-    {
-        ErrorCode.KICAD_NOT_RUNNING,
-        ErrorCode.IPC_DISABLED,
-        ErrorCode.IPC_UNREACHABLE,
-        ErrorCode.KICAD_BUSY,
-        ErrorCode.NO_DOCUMENT,
-    }
-)
-
 _RETRYABLE = {
     ErrorCode.KICAD_NOT_RUNNING: False,
     ErrorCode.IPC_DISABLED: False,
