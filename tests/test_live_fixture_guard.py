@@ -14,7 +14,8 @@ IPC session, so KiCad is never contacted: the boards open there are the file
 names in ``GUARD_OPEN_BOARDS`` (``unsaved`` for a board that was never saved),
 each a copy of a fixture in the sandbox's ``tmp_path``. A never-saved board and
 a different saved board must skip every guard, and a saved copy of the expected
-board must pass it.
+board must pass it. For ``zones_open``, that copy must be the first board
+because ``list_zones`` reads the first board.
 """
 
 from __future__ import annotations
@@ -103,7 +104,7 @@ from tests.test_session_status import unsaved_ref
 @pytest.fixture
 def live_session(monkeypatch, tmp_path):
     refs = []
-    for name in os.environ["GUARD_OPEN_BOARDS"].split(","):
+    for name in filter(None, os.environ["GUARD_OPEN_BOARDS"].split(",")):
         if name == "unsaved":
             refs.append(unsaved_ref())
         else:
@@ -111,7 +112,10 @@ def live_session(monkeypatch, tmp_path):
             refs.append(board_ref(str(tmp_path), os.path.splitext(name)[0]))
     for module in ("tests.live.test_live_selection", "tests.live.test_live_handoff"):
         monkeypatch.setattr(f"{module}.find_kct", lambda: sys.executable)
-    session = make_session(FakeBackend(open_boards=[refs]))
+    listings = [refs]
+    if "GUARD_BOARD_ERROR" in os.environ:
+        listings.append(ValueError(os.environ["GUARD_BOARD_ERROR"]))
+    session = make_session(FakeBackend(open_boards=listings))
     status = session.run_tool(session_status)
     assert status["ok"] and status["ipc_reachable"], status
     return session
@@ -145,13 +149,13 @@ def test_require_fixture_open(live_session):
     assert _require_fixture_open(live_session)["ok"] is True
 """
 
-GUARDS = [
+ANY_BOARD_GUARDS = [
     pytest.param("test_opened", SELECTION_BOARD, id="opened"),
     pytest.param("test_board", SELECTION_BOARD, id="board"),
     pytest.param("test_open_fixture", SELECTION_BOARD, id="open_fixture"),
-    pytest.param("test_zones_open", ZONES_BOARD, id="zones_open"),
     pytest.param("test_require_fixture_open", FIXTURE_BOARD, id="_require_fixture_open"),
 ]
+GUARDS = [*ANY_BOARD_GUARDS, pytest.param("test_zones_open", ZONES_BOARD, id="zones_open")]
 
 PRECEDING = {
     "alone": lambda other: [],
@@ -204,7 +208,7 @@ def test_guard_skips_a_different_saved_board(
 
 
 @pytest.mark.parametrize("preceding", list(PRECEDING))
-@pytest.mark.parametrize(("test", "fixture"), GUARDS)
+@pytest.mark.parametrize(("test", "fixture"), ANY_BOARD_GUARDS)
 def test_guard_passes_a_saved_copy_of_its_fixture(
     sandbox: pytest.Pytester,
     monkeypatch: pytest.MonkeyPatch,
@@ -215,3 +219,28 @@ def test_guard_passes_a_saved_copy_of_its_fixture(
     boards = [*PRECEDING[preceding](other_board(fixture)), basename(fixture)]
     result = run_guard(sandbox, monkeypatch, test, boards)
     result.assert_outcomes(passed=1)
+
+
+@pytest.mark.parametrize("following", [[], [basename(FIXTURE_BOARD)]], ids=["alone", "first"])
+def test_zones_guard_passes_with_fixture_first(sandbox, monkeypatch, following):
+    result = run_guard(sandbox, monkeypatch, "test_zones_open", [basename(ZONES_BOARD), *following])
+    result.assert_outcomes(passed=1)
+
+
+@pytest.mark.parametrize(
+    "boards",
+    [[], [UNSAVED, basename(ZONES_BOARD)], [basename(FIXTURE_BOARD), basename(ZONES_BOARD)]],
+    ids=["nothing open", "unsaved first", "other first"],
+)
+def test_zones_guard_skips_without_fixture_first(sandbox, monkeypatch, boards):
+    result = run_guard(sandbox, monkeypatch, "test_zones_open", boards)
+    result.assert_outcomes(skipped=1)
+    assert skipped_reason(result).startswith(f"live_kicad: open {ZONES_BOARD} in KiCad")
+
+
+def test_zones_guard_reports_board_enumeration_errors(sandbox, monkeypatch):
+    monkeypatch.setenv("GUARD_BOARD_ERROR", "could not enumerate boards")
+    result = run_guard(sandbox, monkeypatch, "test_zones_open", [basename(ZONES_BOARD)])
+    result.assert_outcomes(errors=1)
+    assert "internal_error" in result.stdout.str()
+    assert "could not enumerate boards" in result.stdout.str()

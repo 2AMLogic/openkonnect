@@ -2,10 +2,10 @@
 
 Never runs in CI. Setup: start KiCad 10 with 'Enable KiCad API' on and open
 ``tests/fixtures/zones.kicad_pcb`` (unmodified) in the PCB editor, then run
-``uv run pytest --live -m live_kicad -rs``. Without ``--live`` it is skipped; with
-``--live`` it skips when KiCad is not reachable and, when another board is open,
-naming this fixture. Keep it the only board open: the tools read the first board
-KiCad lists. It only reads; it never edits, selects or saves.
+``uv run pytest --live -m live_kicad -rs``. Tests skip without ``--live`` or when
+KiCad is unreachable. ``list_zones`` reads the first board KiCad lists. If that
+board is missing, unsaved or has a different filename, the skip message names
+the required fixture. The tests only read the board.
 
 This is the only test that proves the zone decode reads KiCad's own objects.
 ``tests/test_list_zones.py`` checks the decode against ``kipy`` objects built by
@@ -61,13 +61,10 @@ SORTED_NAMES = [None, "GND pour", "antenna keepout"]
 
 @pytest.fixture
 def zones_open(live_session):
-    """The live session, but only with the zones fixture open.
-
-    Used only by ``live_kicad`` tests; skips unless KiCad has
-    ``tests/fixtures/zones.kicad_pcb`` open in the PCB editor.
-    """
+    """Require the zones fixture to be the first board, as read by ``list_zones``."""
     r = live_session.run_tool(lambda s: {"boards": s.call(lambda b: b.open_boards())})
-    require_open_fixture(ZONES_BOARD, [b.path for b in r.get("boards") or []])
+    assert r["ok"], r["error"]
+    require_open_fixture(ZONES_BOARD, [b.path for b in r["boards"][:1]])
     return live_session
 
 
