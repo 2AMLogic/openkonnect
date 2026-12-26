@@ -128,25 +128,35 @@ def read_kicad_version(session: Session) -> str | None:
         raise
 
 
-def editor_match(session: Session, text: str, on_disk: bytes | None) -> str | None:
-    """How the editor text equals the file, both read fresh by the caller, or None.
+#: ``comparison`` when there is no file to compare the editor text with.
+COMPARISON_NONE = "none"
 
-    ``"bytes"`` if byte-identical. Otherwise ``"canonical"`` if the running
-    KiCad is on the measured allow-list
+
+def editor_match(session: Session, text: str, on_disk: bytes | None) -> tuple[str | None, str]:
+    """How the editor text equals the saved file, and by which comparison: ``(match, comparison)``.
+
+    ``match`` is ``"bytes"`` if byte-identical. Otherwise ``"canonical"`` if the
+    running KiCad is on the measured allow-list
     (:data:`openkonnect.kicad_text.CANONICAL_MATCH_VERSIONS`) and
     :func:`openkonnect.kicad_text.same_document` holds. Otherwise None: not
-    shown equal. Only fresh content reaches this function; it never sees a
-    caller-supplied hash (issue #15, #37).
+    shown equal. ``comparison`` names the comparison that decided it:
+    ``"bytes"``, ``"canonical"``, or ``"none"`` when there is no file. Only
+    fresh content reaches this function; it never sees a caller-supplied hash
+    (issue #15, #37).
+
+    KiCad is asked for its version at most once, and only after a byte
+    mismatch. A caller that reports ``comparison`` takes it from here rather
+    than asking again, so no second request can fail after the comparison
+    (issue #249).
     """
     if on_disk is None:
-        return None
+        return None, COMPARISON_NONE
     if on_disk == text.encode("utf-8"):
-        return kicad_text.MATCH_BYTES
-    if kicad_text.canonical_comparison_applies(
-        read_kicad_version(session)
-    ) and kicad_text.same_document(text, on_disk):
-        return kicad_text.MATCH_CANONICAL
-    return None
+        return kicad_text.MATCH_BYTES, kicad_text.MATCH_BYTES
+    canonical = kicad_text.canonical_comparison_applies(read_kicad_version(session))
+    if canonical and kicad_text.same_document(text, on_disk):
+        return kicad_text.MATCH_CANONICAL, kicad_text.MATCH_CANONICAL
+    return None, kicad_text.MATCH_CANONICAL if canonical else kicad_text.MATCH_BYTES
 
 
 def bind_to_file(ds: DirtyState, file_sha256: str | None) -> DirtyState:
@@ -211,7 +221,7 @@ def board_dirty_state(
         )
     h = text_sha256(text)
     on_disk = read_bytes(ref.path)
-    match = editor_match(session, text, on_disk)
+    match, _ = editor_match(session, text, on_disk)
     if match == kicad_text.MATCH_BYTES:
         return DirtyState(
             False,
