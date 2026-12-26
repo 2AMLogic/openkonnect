@@ -224,6 +224,7 @@ def opened(live_session):
 # -- a fake PCB editor with a selection (#5) --------------------------------------
 
 SELECTION_BOARD = os.path.join(os.path.dirname(__file__), "fixtures", "selection.kicad_pcb")
+ZONES_BOARD = os.path.join(os.path.dirname(__file__), "fixtures", "zones.kicad_pcb")
 MM = 1_000_000
 LAY02_DETAIL_KEYS = ("value", "library_id", "orientation_deg", "locked", "attributes", "fields")
 
@@ -343,6 +344,58 @@ def selection_board_index() -> dict[str, Any]:
         "nets": ["VIN", "GND", "SIG"],
         "outline_nm": _box(100, 50, 140, 75),
     }
+
+
+#: ``tests/fixtures/zones.kicad_pcb`` in LAY-06 form, written by hand from the
+#: file, in file order and without ``id``. Three zones and nothing else on the
+#: board: a locked, filled F.Cu pour on GND (priority 2, thermal reliefs, a
+#: hand-written rectangular fill); an unnamed, unfilled zone on F.Cu and B.Cu
+#: on VIN with no pad connections; and a rule area on F.Cu and B.Cu that keeps
+#: out copper, vias and tracks but not pads or footprints.
+#: ``tests/test_list_zones.py`` holds this table to what the locked kicad-tools
+#: reads in the file (all but ``locked``, which it does not expose);
+#: ``tests/live/test_live_list_zones.py`` holds ``list_zones`` to it, live.
+ZONES_FIXTURE: list[dict[str, Any]] = [
+    {
+        "kind": "copper",
+        "name": "GND pour",
+        "net": "GND",
+        "layers": ["F.Cu"],
+        "priority": 2,
+        "pad_connection": "thermal",
+        "filled": True,
+        "locked": True,
+        "keepouts": None,
+    },
+    {
+        "kind": "copper",
+        "name": None,
+        "net": "VIN",
+        "layers": ["F.Cu", "B.Cu"],
+        "priority": 0,
+        "pad_connection": "none",
+        "filled": False,
+        "locked": False,
+        "keepouts": None,
+    },
+    {
+        "kind": "rule_area",
+        "name": "antenna keepout",
+        "net": None,
+        "layers": ["F.Cu", "B.Cu"],
+        "priority": 0,
+        "pad_connection": None,
+        "filled": False,
+        "locked": False,
+        "keepouts": {
+            "copper": True,
+            "vias": True,
+            "tracks": True,
+            "pads": False,
+            "footprints": False,
+        },
+    },
+]
 
 
 class EditorFake(FakeBackend):

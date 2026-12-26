@@ -81,13 +81,16 @@ table) and unit-tested on a fake IPC backend. CI runs lint, tests on Python
 - **Live verification is behind the code.** The PRs for `list_instances` (#71),
   `list_footprints` (#72), `list_nets` (#73), `footprint_pads` (#76),
   `list_zones` (#79), `list_copper` (#93), `layers_and_stackup` (#98) and
-  `board_outline` (#95) record no run against a real KiCad. `list_zones` has no
-  test under `tests/live/` at all; the rest do. These eight are a floor, not a
-  total. PR #117 changed the input `show_findings` accepts and left the live
-  re-run of the selection round trip (`tests/live/test_live_selection.py`) to
-  the next operator session. The session, handoff and selection live tests
-  have recorded runs on KiCad 10.0.7 (PRs #39, #48), but those predate later
-  changes to the same tools and have not been reconciled.
+  `board_outline` (#95) record no run against a real KiCad. Each has a test
+  under `tests/live/` now, `list_zones` since #232
+  (`tests/live/test_live_list_zones.py`, on `tests/fixtures/zones.kicad_pcb`),
+  but a test is not a run: none of the eight has been run against a real KiCad
+  10. These eight are a floor, not a total. PR #117 changed the input
+  `show_findings` accepts and left the live re-run of the selection round trip
+  (`tests/live/test_live_selection.py`) to the next operator session. The
+  session, handoff and selection live tests have recorded runs on KiCad 10.0.7
+  (PRs #39, #48), but those predate later changes to the same tools and have
+  not been reconciled.
 - **The README's status banner still reads "Phase 0 bootstrap".** The tool
   table beside it is current; the banner is not.
 
@@ -104,7 +107,6 @@ spec author.
 |------|-----------|------------|
 | `snapshot_board` (SES-11): the open board, unsaved changes included, as a temporary `.kicad_pcb` with project files beside it | Tool registered; fake-backend unit tests; a `tests/live/` test; README row; spec entry marked built; `tests/test_doc_drift.py` passes; the saved file's hash is unchanged after the call | nothing |
 | `select_instance` (SES-03) | Same checklist; a different instance answering later fails with `instance_changed` | nothing |
-| Live test for `list_zones` | `tests/live/test_live_list_zones.py` exists, is skipped without `--live`, and names the fixture board it needs | nothing |
 | `design_rules` (LAY-09), file-level on KiCad 10 through kicad-tools | Tool registered with tests; the result carries the C-8 note that unsaved rule edits are not visible | nothing (the pin raise it waited on is done, #89) |
 
 ## Next
@@ -154,7 +156,8 @@ Direction only. Each phase keeps its original exit criterion.
   is owed for at least `list_instances`, `list_footprints`, `footprint_pads`,
   `list_zones`, `list_copper`, `layers_and_stackup` and `board_outline`, and
   for the `show_findings` round trip that PR #117 changed; none of those has
-  its own issue.
+  its own issue. For `list_zones` the run is `tests/live/test_live_list_zones.py`
+  with `tests/fixtures/zones.kicad_pcb` open (#232); it has not been made.
 - **#113, the `kct route` claims re-derived against the locked kicad-tools
   0.29**, is merged (PR #135, which records the runs) and held open
   (`loom:operator`) on its live-verification criterion. Layer escalation under

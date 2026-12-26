@@ -1,0 +1,120 @@
+(kicad_pcb
+	(version 20241229)
+	(generator "openkonnect-fixture")
+	(generator_version "9.0")
+	(general
+		(thickness 1.6)
+		(legacy_teardrops no)
+	)
+	(paper "A4")
+	(title_block
+		(title "openkonnect zones fixture")
+		(date "2026-12-25")
+		(rev "A")
+		(company "openkonnect")
+	)
+	(layers
+		(0 "F.Cu" signal)
+		(2 "B.Cu" signal)
+		(9 "F.SilkS" user "F.Silkscreen")
+		(11 "B.SilkS" user "B.Silkscreen")
+		(1 "F.Mask" user)
+		(3 "B.Mask" user)
+		(13 "F.Paste" user)
+		(15 "B.Paste" user)
+		(25 "Edge.Cuts" user)
+	)
+	(setup
+		(pad_to_mask_clearance 0)
+		(allow_soldermask_bridges_in_footprints no)
+	)
+	(net 0 "")
+	(net 1 "VIN")
+	(net 2 "GND")
+	(gr_rect
+		(start 100 50)
+		(end 140 75)
+		(stroke (width 0.1) (type default))
+		(fill no)
+		(layer "Edge.Cuts")
+		(uuid "6f1d1a3e-4000-4000-8000-000000000001")
+	)
+	(zone
+		(locked yes)
+		(net 2)
+		(net_name "GND")
+		(layer "F.Cu")
+		(uuid "6f1d1a3e-4000-4000-8000-000000000002")
+		(name "GND pour")
+		(hatch edge 0.5)
+		(priority 2)
+		(connect_pads
+			(clearance 0.3)
+		)
+		(min_thickness 0.25)
+		(filled_areas_thickness no)
+		(fill yes
+			(thermal_gap 0.3)
+			(thermal_bridge_width 0.4)
+		)
+		(polygon
+			(pts
+				(xy 101 51) (xy 139 51) (xy 139 63) (xy 101 63)
+			)
+		)
+		(filled_polygon
+			(layer "F.Cu")
+			(pts
+				(xy 101 51) (xy 139 51) (xy 139 63) (xy 101 63)
+			)
+		)
+	)
+	(zone
+		(net 1)
+		(net_name "VIN")
+		(layers "F.Cu" "B.Cu")
+		(uuid "6f1d1a3e-4000-4000-8000-000000000003")
+		(hatch edge 0.5)
+		(priority 0)
+		(connect_pads no
+			(clearance 0.3)
+		)
+		(min_thickness 0.25)
+		(filled_areas_thickness no)
+		(fill
+			(thermal_gap 0.3)
+			(thermal_bridge_width 0.4)
+		)
+		(polygon
+			(pts
+				(xy 101 64) (xy 119 64) (xy 119 74) (xy 101 74)
+			)
+		)
+	)
+	(zone
+		(net 0)
+		(net_name "")
+		(layers "F.Cu" "B.Cu")
+		(uuid "6f1d1a3e-4000-4000-8000-000000000004")
+		(name "antenna keepout")
+		(hatch edge 0.5)
+		(priority 0)
+		(connect_pads
+			(clearance 0)
+		)
+		(min_thickness 0.25)
+		(filled_areas_thickness no)
+		(keepout
+			(tracks not_allowed)
+			(vias not_allowed)
+			(pads allowed)
+			(copperpour not_allowed)
+			(footprints allowed)
+		)
+		(polygon
+			(pts
+				(xy 121 64) (xy 139 64) (xy 139 74) (xy 121 74)
+			)
+		)
+	)
+)
