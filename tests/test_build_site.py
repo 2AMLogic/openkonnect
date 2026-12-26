@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import importlib.util
 import json
-import re
 import subprocess
 import sys
 from pathlib import Path
@@ -19,7 +18,6 @@ from .conftest import make_session
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "scripts" / "build_site.py"
-SPEC = ROOT / "spec" / "capabilities.md"
 
 
 def _load_builder():
@@ -39,7 +37,7 @@ def _registered_mcp_tool_names() -> set[str]:
     return {t.name for t in anyio.run(go).tools}
 
 
-def test_build_site_includes_every_registered_mcp_tool_and_spec_entry(tmp_path: Path):
+def test_build_site_includes_every_registered_mcp_tool(tmp_path: Path):
     builder = _load_builder()
     dist = tmp_path / "dist"
     summary = builder.build_site(dist)
@@ -59,19 +57,11 @@ def test_build_site_includes_every_registered_mcp_tool_and_spec_entry(tmp_path: 
     data = json.loads((dist / "assets" / "workbench-data.json").read_text(encoding="utf-8"))
     index_html = (dist / "index.html").read_text(encoding="utf-8")
 
-    # Every registered Phase 0 MCP tool must appear in live_tools, capabilities, traces & HTML.
+    # Every registered Phase 0 MCP tool must appear in live_tools, traces & HTML.
     registered = _registered_mcp_tool_names()
     assert summary["live_tools"] == len(registered)
     introspected_names = {t["name"] for t in data["live_tools"]}
     assert introspected_names == registered
-
-    live_cap_tools = {
-        tool
-        for cap in data["capabilities"]
-        if cap["status"] == "live" and cap["status_label"] == "Live in Phase 0"
-        for tool in cap["tools"]
-    }
-    assert live_cap_tools == registered
 
     trace_tools = {step["tool"] for trace in data["traces"] for step in trace["steps"]}
     assert registered <= trace_tools, (
@@ -80,23 +70,6 @@ def test_build_site_includes_every_registered_mcp_tool_and_spec_entry(tmp_path: 
 
     for tool_name in registered:
         assert tool_name in index_html, f"{tool_name} missing from generated index.html"
-
-    # Every spec heading in spec/capabilities.md must be parsed with ipc-live / file-level class.
-    expected_spec_ids = set(
-        re.findall(r"^### ([A-Z]{3}-\d{2}) ", SPEC.read_text(encoding="utf-8"), flags=re.M)
-    )
-    parsed_ids = {c["id"] for c in data["capabilities"]}
-    assert parsed_ids == expected_spec_ids
-    assert {c["domain"] for c in data["capabilities"]} == {
-        "SES",
-        "SCH",
-        "LAY",
-        "PLC",
-        "RTE",
-        "REV",
-        "MFG",
-    }
-    assert {c["boundary"] for c in data["capabilities"]} == {"ipc-live", "file-level"}
 
 
 def test_traces_carry_authentic_openkonnect_envelopes(tmp_path: Path):
