@@ -334,20 +334,22 @@ def _nets(self: KipyBackend, ref: BoardRef, include_items: bool = False) -> dict
     nets = [n for n in board.get_nets() if n.name]
     classes = board.get_netclass_for_nets(nets) if nets else {}
     pads = list(board.get_pads())
+    owners = _pad_owners(list(board.get_footprints())) if include_items else {}
     pad_counts: dict[str, int] = {}
+    items: dict[str, list[dict[str, Any]]] = {}
     for p in pads:
         name = _net_name(p.net)
-        if name:
-            pad_counts[name] = pad_counts.get(name, 0) + 1
-    items: dict[str, list[dict[str, Any]]] = {}
+        if not name:
+            continue
+        pad_counts[name] = pad_counts.get(name, 0) + 1
+        if include_items:
+            pad_id = _item_id(p)
+            item: dict[str, Any] = {"id": pad_id, "kind": "pad"}
+            owner = owners.get(pad_id or "")
+            if owner is not None:
+                item["ref"], item["pad"] = owner
+            items.setdefault(name, []).append(item)
     if include_items:
-        owners = _pad_owners(list(board.get_footprints()))
-        for p in pads:
-            d = _describe(p, "pad", owners)
-            if d["net"]:
-                items.setdefault(d["net"], []).append(
-                    {k: d[k] for k in ("id", "kind", "ref", "pad") if k in d}
-                )
         for c in [*board.get_tracks(), *board.get_vias(), *board.get_zones()]:
             net = _net_name(c.net)
             if net:
