@@ -12,7 +12,7 @@ from kipy.proto.common.commands import editor_commands_pb2 as ed
 from kipy.proto.common.types import KiCadObjectType, base_types_pb2
 
 from openkonnect.backend import SELECTION_KINDS, BoardRef, KipyBackend
-from openkonnect.backend_readers import _boxes, _describe, _kind_of, _read_selection
+from openkonnect.backend_readers import _boxes, _describe, _read_selection
 from openkonnect.tools.get_selection import describe_selection, get_selection
 
 from .conftest import EditorFake, FakeBackend, make_session
@@ -175,13 +175,14 @@ def test_read_selection_counts_items_kipy_cannot_decode():
     doc = base_types_pb2.DocumentSpecifier()
 
     items, undescribed = _read_selection(client, doc, [])
-    assert [_kind_of(i) for i in items] == ["track", "footprint"]
+    assert [kind for _, kind in items] == ["track", "footprint"]
     assert undescribed == {"kiapi.common.types.KIID": 1}
     assert isinstance(client.sent[0], ed.GetSelection)
 
-    t = _describe(items[0], "track", {})
+    [(track_item, track_kind), (fp_item, fp_kind)] = items
+    t = _describe(track_item, track_kind, {})
     assert t == {"id": "trk-a", "kind": "track", "net": "VIN", "layer": "F.Cu"}
-    f = _describe(items[1], "footprint", {})
+    f = _describe(fp_item, fp_kind, {})
     assert f["ref"] == "U7"
 
 
@@ -246,7 +247,7 @@ def test_read_selection_decodes_every_supported_kind():
     items, undescribed = _read_selection(client, base_types_pb2.DocumentSpecifier(), [])
 
     assert tuple(kind for kind, _, _ in EVERY_KIND) == SELECTION_KINDS
-    assert [_kind_of(i) for i in items] == [kind for kind, _, _ in EVERY_KIND]
+    assert [kind for _, kind in items] == [kind for kind, _, _ in EVERY_KIND]
     assert undescribed == {"kiapi.common.types.KIID": 1}
 
 
@@ -264,7 +265,7 @@ def test_read_selection_keeps_concrete_shapes_and_dimensions():
 
     items, undescribed = _read_selection(client, base_types_pb2.DocumentSpecifier(), [])
 
-    assert [type(i).__name__ for i in items] == [
+    assert [type(i).__name__ for i, _ in items] == [
         "BoardSegment",
         "BoardArc",
         "BoardCircle",
@@ -277,7 +278,7 @@ def test_read_selection_keeps_concrete_shapes_and_dimensions():
         "LeaderDimension",
         "CenterDimension",
     ]
-    assert [_kind_of(i) for i in items] == ["shape"] * 6 + ["dimension"] * 5
+    assert [kind for _, kind in items] == ["shape"] * 6 + ["dimension"] * 5
     assert undescribed == {}
 
 
@@ -403,6 +404,59 @@ def test_selected_ids_sends_each_kinds_enum_in_caller_order():
         KiCadObjectType.KOT_PCB_ARC,
         KiCadObjectType.KOT_PCB_FOOTPRINT,
     ]
+
+
+def test_selection_readers_classify_each_decoded_item_once(monkeypatch):
+    from openkonnect import backend_readers as readers_mod
+
+    every = [kind for kind, _, _ in EVERY_KIND]
+    odd = _packed(base_types_pb2.KIID(value="x"))
+    backend = _backend(
+        Board(),
+        {
+            ed.SelectionResponse: ed.SelectionResponse(items=[*_every_kind_items(), odd]),
+            ed.GetBoundingBoxResponse: _boxes_reply({"track": (1_000, 2_000, 3_000, 4_000)}),
+        },
+    )
+    classified = []
+    real_kind_of = readers_mod._kind_of
+
+    def spy(item):
+        classified.append(item)
+        return real_kind_of(item)
+
+    monkeypatch.setattr(readers_mod, "_kind_of", spy)
+    ref = _board_ref()
+    sent = backend._kicad._client.sent
+    filter_types = [KiCadObjectType.KOT_PCB_TRACE, KiCadObjectType.KOT_PCB_VIA]
+
+    data = backend.selection(ref, ["track", "via"])
+
+    assert [(i["kind"], i["id"]) for i in data["items"]] == [
+        (kind, None if kind == "field" else kind) for kind in every
+    ]
+    assert data["undescribed"] == {"kiapi.common.types.KIID": 1}
+    assert [i["bbox_nm"] for i in data["items"] if i["kind"] == "track"] == [
+        {"x0_nm": 1_000, "y0_nm": 2_000, "x1_nm": 4_000, "y1_nm": 6_000}
+    ]
+    assert len(classified) == len(EVERY_KIND)
+    [selection_request, box_request] = sent
+    assert isinstance(selection_request, ed.GetSelection)
+    assert selection_request.header.document == ref.handle
+    assert list(selection_request.types) == filter_types
+    assert isinstance(box_request, ed.GetBoundingBox)
+    assert box_request.header.document == ref.handle
+    assert [k.value for k in box_request.items] == [kind for kind in every if kind != "field"]
+
+    classified.clear()
+    sent.clear()
+
+    assert backend.selected_ids(ref, ["track", "via"]) == ["track", "via"]
+    assert len(classified) == len(EVERY_KIND)
+    [request] = sent
+    assert isinstance(request, ed.GetSelection)
+    assert request.header.document == ref.handle
+    assert list(request.types) == filter_types
 
 
 def test_selected_footprint_reports_the_pad_nets_kipy_sent_with_it():
