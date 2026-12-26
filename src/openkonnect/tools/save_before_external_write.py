@@ -183,7 +183,7 @@ def save_before_external_write(
             # deleted or written again since the save check is never compared,
             # so the match is "unknown", not false (issue #50).
             if on_disk is not None and sha256_bytes(on_disk) == after["sha256"]:
-                basis = editor_match(session, text, on_disk)
+                basis, _ = editor_match(session, text, on_disk)
                 matches = basis is not None
             else:
                 matches = "unknown"

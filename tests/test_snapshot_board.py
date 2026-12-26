@@ -22,7 +22,7 @@ from openkonnect.server import build_server
 from openkonnect.tools import snapshot_board as S
 from openkonnect.tools.snapshot_board import capture_board, snapshot_board, write_snapshot
 
-from .conftest import SELECTION_BOARD, FakeBackend, make_session
+from .conftest import SELECTION_BOARD, FakeBackend, make_session, timed_out
 from .file_sync_fakes import (
     CODES,
     KICAD_EDITOR,
@@ -114,6 +114,50 @@ def test_makes_no_save_revert_or_selection_call(project):
     assert snap(fake)["ok"]
     assert set(fake.calls) <= READ_CALLS, fake.calls
     assert "board_text" in fake.calls
+
+
+@pytest.mark.parametrize(
+    "editor, version, saved, lookups",
+    [
+        (EDITED, "10.0.7", True, 1),
+        (EDITED, "10.0.9", True, 1),
+        (SAVED, "10.0.7", True, 0),
+        (SAVED, "10.0.9", True, 0),
+        (EDITED, "10.0.7", False, 0),
+    ],
+    ids=["edited-10.0.7", "edited-10.0.9", "identical-10.0.7", "identical-10.0.9", "file-gone"],
+)
+def test_kicad_is_asked_for_its_version_at_most_once(project, editor, version, saved, lookups):
+    """Only a byte mismatch needs the version, and one reply settles the comparison."""
+    _, ref = project
+    fake = SyncFake(ref, editor=editor, kicad_version=version)
+    if not saved:
+        os.remove(ref.path)
+    r = snap(fake)
+    assert r["ok"], r
+    assert fake.calls.count("kicad_version") == lookups, fake.calls
+
+
+@pytest.mark.parametrize("version, comparison", [("10.0.7", "canonical"), ("10.0.9", "bytes")])
+def test_a_second_version_request_is_never_made(project, version, comparison):
+    """A timeout scripted behind the first reply is not reached, so the snapshot is written."""
+    _, ref = project
+    fake = SyncFake(ref, editor=EDITED, kicad_version=[version, timed_out()])
+    r = snap(fake)
+    assert r["ok"], r
+    assert (r["differs"], r["comparison"]) == (True, comparison), r
+    assert fake.calls.count("kicad_version") == 1, fake.calls
+    assert Path(r["snapshot"]["path"]).read_text(encoding="utf-8") == EDITED
+
+
+def test_a_timeout_on_the_required_version_request_writes_nothing(project, private_tempdir):
+    """The one lookup an edited board needs still binds: its timeout propagates."""
+    _, ref = project
+    fake = SyncFake(ref, editor=EDITED, kicad_version=[timed_out()])
+    r = snap(fake)
+    assert r["error"]["code"] == "timeout", r
+    assert fake.calls.count("kicad_version") == 1, fake.calls
+    assert list(private_tempdir.iterdir()) == []
 
 
 @pytest.mark.parametrize("version", ["10.0.7", "10.0.9"])

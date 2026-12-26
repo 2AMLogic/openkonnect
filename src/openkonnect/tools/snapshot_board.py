@@ -33,12 +33,11 @@ from ..board_state import (
     file_state,
     read_board_text,
     read_bytes,
-    read_kicad_version,
     sha256_bytes,
 )
 from ..errors import ErrorCode, OpenKonnectError
 from ..kct import Runner, default_runner, find_kct
-from ..kicad_text import MATCH_BYTES, MATCH_CANONICAL, canonical_comparison_applies
+from ..kicad_text import MATCH_BYTES, MATCH_CANONICAL
 from ..session import Session
 from .common import open_boards_or_fail
 
@@ -58,9 +57,6 @@ LOAD_TIMEOUT_S = 60.0
 
 #: The project files that carry net classes and design rules.
 PROJECT_EXTENSIONS = (".kicad_pro", ".kicad_dru")
-
-#: ``comparison`` value when there is no saved file to compare with.
-COMPARISON_NONE = "none"
 
 _OUTPUT_TAIL = 4000
 
@@ -138,15 +134,7 @@ def capture_board(session: Session) -> BoardCapture:
         )
     now = datetime.now(timezone.utc)
     on_disk = read_bytes(ref.path)
-    match = editor_match(session, text, on_disk)
-    if on_disk is None:
-        comparison = COMPARISON_NONE
-    elif match is not None:
-        comparison = match
-    elif canonical_comparison_applies(read_kicad_version(session)):
-        comparison = MATCH_CANONICAL
-    else:
-        comparison = MATCH_BYTES
+    match, comparison = editor_match(session, text, on_disk)
     return BoardCapture(
         board_path=ref.path,
         project_dir=ref.project_dir,
