@@ -219,7 +219,7 @@ def _describe(item: Any, kind: str, owners: dict[str, tuple[str, str]]) -> dict[
 
 def _read_selection(
     kicad_client: Any, doc: Any, kinds: list[str] | None
-) -> tuple[list[Any], dict[str, int]]:
+) -> tuple[list[tuple[Any, str]], dict[str, int]]:
     from kipy.board_types import (
         BoardShape,
         Dimension,
@@ -234,7 +234,7 @@ def _read_selection(
     table = _kind_types()
     cmd.types.extend(table[k] for k in (kinds or []))
     resp = kicad_client.send(cmd, ed.SelectionResponse)
-    items: list[Any] = []
+    items: list[tuple[Any, str]] = []
     undescribed: dict[str, int] = {}
     for raw in resp.items:
         name = raw.type_url.rsplit("/", 1)[-1] or "unknown"
@@ -247,10 +247,11 @@ def _read_selection(
             item = to_concrete_board_shape(item)
         elif isinstance(item, Dimension):
             item = to_concrete_dimension(item)
-        if _kind_of(item) is None:
+        kind = _kind_of(item)
+        if kind is None:
             undescribed[name] = undescribed.get(name, 0) + 1
             continue
-        items.append(item)
+        items.append((item, kind))
     return items, undescribed
 
 
@@ -258,15 +259,10 @@ def _selection(self: KipyBackend, ref: BoardRef, kinds: list[str] | None = None)
     board = self._board(ref)
     client = self._kicad._client
     items, undescribed = _read_selection(client, ref.handle, kinds)
-    owners = (
-        _pad_owners(list(board.get_footprints()))
-        if any(_kind_of(i) == "pad" for i in items)
-        else {}
-    )
-    boxes = _boxes(client, ref.handle, items)
+    owners = _pad_owners(list(board.get_footprints())) if any(k == "pad" for _, k in items) else {}
+    boxes = _boxes(client, ref.handle, [item for item, _ in items])
     described = []
-    for item in items:
-        kind = _kind_of(item) or "unknown"
+    for item, kind in items:
         d = _describe(item, kind, owners)
         if kind == "footprint":
             d["pads"] = [
@@ -283,8 +279,8 @@ def _selected_ids(self: KipyBackend, ref: BoardRef, kinds: list[str] | None = No
     items, _ = _read_selection(self._kicad._client, ref.handle, kinds)
     return [
         item_id
-        for item in items
-        if (not kinds or _kind_of(item) in kinds) and (item_id := _item_id(item))
+        for item, kind in items
+        if (not kinds or kind in kinds) and (item_id := _item_id(item))
     ]
 
 
