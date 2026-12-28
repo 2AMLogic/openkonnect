@@ -1,13 +1,11 @@
 #!/usr/bin/env python3
 """Deterministic static site generator for https://openkonnect.2amlogic.com/.
 
-Introspects the real FastMCP tools registered in ``src/openkonnect/server.py``,
-parses every capability spec entry (``SES-*``, ``SCH-*``, ``LAY-*``, ``PLC-*``,
-``RTE-*``, ``REV-*``, ``MFG-*``) and C-3 error contract from
-``spec/capabilities.md``, and executes ``openkonnect``'s live tool functions
-against a deterministic 4-layer STM32G4 motor-controller fake IPC backend to
-emit ``site/dist/`` (``index.html``, ``404.html``, ``assets/styles.css``,
-``assets/workbench.js``, ``assets/workbench-data.json``).
+Introspects the real FastMCP tools registered in ``src/openkonnect/server.py``
+and executes ``openkonnect``'s live tool functions against a deterministic
+4-layer STM32G4 motor-controller fake IPC backend to emit ``site/dist/``
+(``index.html``, ``404.html``, ``assets/styles.css``, ``assets/workbench.js``,
+``assets/workbench-data.json``).
 """
 
 from __future__ import annotations
@@ -97,7 +95,6 @@ from openkonnect.tools import (  # noqa: E402
     view_state as view_state_mod,
 )
 
-SPEC_PATH = ROOT / "spec" / "capabilities.md"
 README_PATH = ROOT / "README.md"
 SITE_SRC = ROOT / "site" / "src"
 DEFAULT_DIST = ROOT / "site" / "dist"
@@ -108,18 +105,7 @@ BOARD_FILENAME = f"{BOARD_STEM}.kicad_pcb"
 CANONICAL_BOARD_PATH = f"{CANONICAL_PROJECT_DIR}/{BOARD_FILENAME}"
 SOCKET_URL = "ipc:///tmp/kicad/api.sock"
 
-DOMAIN_NAMES = {
-    "SES": "Session",
-    "SCH": "Schematic",
-    "LAY": "Layout",
-    "PLC": "Placement",
-    "RTE": "Routing",
-    "REV": "Review",
-    "MFG": "Manufacturing",
-}
-
 README_TOOL_ROW = re.compile(r"^\|\s*`([a-z_]+)`\s*\|\s*([A-Z]{3}-\d{2})\s*\|\s*(.+?)\s*\|$", re.M)
-SPEC_HEADING = re.compile(r"^### ([A-Z]{3}-\d{2}) (.+)$", re.M)
 
 
 def _nm(mm_val: float) -> int:
@@ -139,7 +125,7 @@ def _box_nm(x0: float, y0: float, x1: float, y1: float) -> dict[str, int]:
     }
 
 
-# -- 1. Introspect Registered MCP Server & Parse Spec ------------------------
+# -- 1. Introspect Registered MCP Server -------------------------------------
 
 
 def introspect_registered_tools() -> list[dict[str, Any]]:
@@ -190,161 +176,6 @@ def introspect_registered_tools() -> list[dict[str, Any]]:
         diff = registered_names.symmetric_difference(readme_rows)
         raise RuntimeError(f"Registered tools and README table drifted: {sorted(diff)}")
     return tools
-
-
-def parse_c3_error_tables(spec_text: str) -> dict[str, list[dict[str, str]]]:
-    start = spec_text.index("**C-3 Errors.**")
-    end = spec_text.index("**C-4 ", start)
-    section = spec_text[start:end]
-    split_idx = section.index("Reserved, not yet emitted:")
-
-    def _rows(block: str) -> list[dict[str, str]]:
-        items: list[dict[str, str]] = []
-        for line in block.splitlines():
-            if not line.startswith("| `"):
-                continue
-            cells = [c.strip() for c in line.strip("|").split("|")]
-            if len(cells) < 2:
-                continue
-            codes = re.findall(r"`([a-z_]+)`", cells[0])
-            meaning = cells[1]
-            for code in codes:
-                items.append({"code": code, "meaning": meaning.replace("\u2014", " - ")})
-        return items
-
-    emitted = _rows(section[:split_idx])
-    reserved = _rows(section[split_idx:])
-    code_values = {c.value for c in ErrorCode}
-    if {e["code"] for e in emitted} != code_values:
-        raise RuntimeError("Parsed C-3 emitted codes disagree with openkonnect.errors.ErrorCode")
-    return {"emitted": emitted, "reserved": reserved}
-
-
-def _clean_md_inline(text: str) -> str:
-    """Collapse internal markdown line-wraps into clean prose while keeping list structure."""
-    lines = [ln.rstrip() for ln in text.splitlines()]
-    out: list[str] = []
-    for ln in lines:
-        stripped = ln.strip()
-        if not stripped:
-            out.append("")
-            continue
-        # Remove markdown anchor links `[SES-11](#ses-11-...)` -> `SES-11`
-        cleaned = re.sub(r"\[([^\]]+)\]\(#[^)]+\)", r"\1", stripped).replace("\u2014", " - ")
-        if cleaned.startswith(("- ", "* ")) or re.match(r"^\d+\.\s", cleaned):
-            out.append(cleaned)
-        elif out and out[-1] and not out[-1].endswith(":"):
-            out[-1] = f"{out[-1]} {cleaned}"
-        else:
-            out.append(cleaned)
-    return "\n".join(out).strip()
-
-
-def parse_capabilities_spec(
-    spec_text: str, live_tools_by_name: dict[str, dict[str, Any]]
-) -> list[dict[str, Any]]:
-    headings = list(SPEC_HEADING.finditer(spec_text))
-    end_marker = spec_text.index("## Considered and not specified")
-    entries: list[dict[str, Any]] = []
-
-    for idx, match in enumerate(headings):
-        spec_id = match.group(1)
-        raw_title = match.group(2).strip()
-        domain = spec_id.split("-")[0]
-        body_end = headings[idx + 1].start() if idx + 1 < len(headings) else end_marker
-        body = spec_text[match.end() : body_end].strip()
-
-        parts = re.split(r"^- \*\*([^*]+)\*\*\s*", body, flags=re.M)
-        fields: dict[str, str] = {}
-        for j in range(1, len(parts), 2):
-            key = parts[j].rstrip(":.").strip()
-            val = re.sub(r"\n---\s*$", "", parts[j + 1]).strip()
-            fields[key] = val
-
-        cls_line = fields.get("Class", "")
-        inline_parts = re.split(r"\s*·\s*\*\*([^*]+):\*\*\s*", cls_line)
-        raw_class = _clean_md_inline(inline_parts[0])
-        inline_meta: dict[str, str] = {}
-        for k in range(1, len(inline_parts), 2):
-            inline_meta[inline_parts[k].strip()] = _clean_md_inline(inline_parts[k + 1])
-
-        if raw_class.startswith("live-editor"):
-            boundary = "ipc-live"
-        elif raw_class.startswith("file-level"):
-            boundary = "file-level"
-        else:
-            raise RuntimeError(f"Unrecognised Class {raw_class!r} in {spec_id}")
-
-        is_contract = "contract)" in raw_title.lower()
-        heading_tools = [] if is_contract else re.findall(r"`([a-z_]+)`", raw_title)
-
-        matched_live = [live_tools_by_name[n] for n in heading_tools if n in live_tools_by_name]
-        is_live = len(matched_live) > 0
-
-        status_text = (
-            fields.get("Status", "")
-            + " "
-            + fields.get("Status on KiCad 10", "")
-            + " "
-            + inline_meta.get("KiCad", "")
-        ).lower()
-
-        sub_status: str | None = None
-        if is_contract:
-            sub_status = "Contract"
-        elif "out of scope" in status_text:
-            sub_status = "Out of scope"
-        elif "deferred" in status_text and "11" in status_text:
-            sub_status = "Deferred (KiCad 11)"
-        elif "deferred" in status_text:
-            sub_status = "Deferred"
-
-        note_chunks: list[str] = []
-        for note_key in (
-            "As built",
-            "KiCad 10 notes",
-            "Status",
-            "Status on KiCad 10",
-            "Behaviour",
-            "Protocol",
-            "Implementation note",
-            "Interpretation",
-            "Rule",
-            "Open question (ROADMAP)",
-        ):
-            if note_key in fields:
-                note_chunks.append(f"{note_key}: {_clean_md_inline(fields[note_key])}")
-
-        entries.append(
-            {
-                "id": spec_id,
-                "domain": domain,
-                "domain_name": DOMAIN_NAMES[domain],
-                "title": raw_title,
-                "clean_title": raw_title.replace("`", ""),
-                # A live entry lists only what is registered: SES-16 is half built.
-                "tools": [t["name"] for t in matched_live] if is_live else heading_tools,
-                "is_contract": is_contract,
-                "status": "live" if is_live else "specified",
-                "status_label": "Live in Phase 0" if is_live else "Specified",
-                "sub_status": sub_status,
-                "boundary": boundary,
-                "raw_class": raw_class,
-                "kicad_tools": inline_meta.get("kicad-tools", ""),
-                "kicad_version": inline_meta.get("KiCad", ""),
-                "from_ref": inline_meta.get("From", ""),
-                "purpose": _clean_md_inline(fields.get("Purpose", "")),
-                "inputs": _clean_md_inline(fields.get("Inputs", "")),
-                "outputs": _clean_md_inline(fields.get("Outputs", "")),
-                "contract": _clean_md_inline(fields.get("Contract", "")),
-                "failure_modes": _clean_md_inline(fields.get("Failure modes", "")),
-                "notes": "\n\n".join(note_chunks),
-                "sources": _clean_md_inline(fields.get("Sources", "")),
-                "mcp_tool": matched_live[0] if matched_live else None,
-            }
-        )
-
-    return entries
 
 
 # -- 2. Deterministic 4-Layer MCU Board Model & Fake KiCad 10 Backend --------
@@ -2912,27 +2743,17 @@ def render_404_html(version: str) -> str:
 
 def build_site(output_dir: Path = DEFAULT_DIST) -> dict[str, Any]:
     """Build the deterministic static site into ``output_dir`` and return summary stats."""
-    spec_text = SPEC_PATH.read_text(encoding="utf-8")
     live_tools = introspect_registered_tools()
-    live_by_name = {t["name"]: t for t in live_tools}
-    capabilities = parse_capabilities_spec(spec_text, live_by_name)
-    error_codes = parse_c3_error_tables(spec_text)
     board_model = build_mcu_board_model()
     traces = generate_traces(board_model)
     cfg = SessionConfig()
-    allow_list = [" ".join(cmd) for cmd in KCT_ALLOW_LIST]
 
-    live_cap_count = sum(1 for c in capabilities if c["status"] == "live")
     data: dict[str, Any] = {
         "version": openkonnect.__version__,
         "counts": {
             "live_tools": len(live_tools),
-            "spec_entries": len(capabilities),
-            "spec_live_entries": live_cap_count,
-            "spec_specified_entries": len(capabilities) - live_cap_count,
-            "kct_allow_list": len(allow_list),
-            "emitted_error_codes": len(error_codes["emitted"]),
-            "reserved_error_codes": len(error_codes["reserved"]),
+            "kct_allow_list": len(KCT_ALLOW_LIST),
+            "emitted_error_codes": len(ErrorCode),
         },
         "session_defaults": {
             "timeout_s": cfg.timeout_s,
@@ -2940,10 +2761,7 @@ def build_site(output_dir: Path = DEFAULT_DIST) -> dict[str, Any]:
             "busy_retries": cfg.busy_retries,
             "ipc_preference": IPC_PREFERENCE,
         },
-        "kct_allow_list": allow_list,
-        "error_codes": error_codes,
         "live_tools": live_tools,
-        "capabilities": capabilities,
         "board": board_model["ui"],
         "traces": _scrub_em_dashes(traces),
     }
@@ -2973,7 +2791,6 @@ def build_site(output_dir: Path = DEFAULT_DIST) -> dict[str, Any]:
     return {
         "output_dir": str(output_dir),
         "live_tools": len(live_tools),
-        "spec_entries": len(capabilities),
         "traces": len(traces),
     }
 
@@ -2991,7 +2808,6 @@ def main(argv: list[str] | None = None) -> int:
     print(
         f"Built openkonnect site -> {summary['output_dir']} "
         f"({summary['live_tools']} live MCP tools, "
-        f"{summary['spec_entries']} spec entries, "
         f"{summary['traces']} interactive traces)"
     )
     return 0
