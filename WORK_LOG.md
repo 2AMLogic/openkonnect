@@ -5,8 +5,27 @@ Maintained by the Loom Guide role; entries are appended automatically.
 
 ## Entries
 
+### 2026-12-26
+
+- **PR #251**: fix: remove the redundant KiCad version request from snapshot_board
+- **PR #252**: perf(nets): assemble LAY-04 net items in the single pad pass
+- **PR #248**: test: add a zones fixture board and a live test for list_zones (LAY-06)
+- **Issue #249** (closed): Remove the redundant KiCad version request from snapshot_board
+- **Issue #250** (closed): Skip discarded pad geometry and the second pad pass in list_nets
+- **Issue #232** (closed): Add a zone fixture board and a live test for list_zones (LAY-06)
+
 ### 2026-12-25
 
+- **PR #247**: refactor: remove unused CONNECTION_CODES set and its self-comparison test
+- **PR #243**: feat: add view_state MCP tool (SES-16, read half)
+- **PR #244**: Add select_instance (SES-03) to choose between running KiCad instances
+- **PR #246**: feat: add design_rules (LAY-09), report the saved project's rules and net classes
+- **PR #245**: Add snapshot_board (SES-11): capture the open board without saving it
+- **Issue #241** (closed): Remove the unused CONNECTION_CODES set and its self-comparison test
+- **Issue #239** (closed): Build view_state (SES-16, read half): the active layer and the visible layers
+- **Issue #238** (closed): Build select_instance (SES-03) so an agent can choose between running KiCad instances
+- **Issue #240** (closed): Build design_rules (LAY-09): report the saved project's rules and net classes through kicad-tools
+- **Issue #237** (closed): Build snapshot_board (SES-11): capture the open board to a file without saving it
 - **PR #234**: Remove unread COPPER_KINDS and unused str_list name parameter
 - **Issue #233** (closed): Remove unread COPPER_KINDS constant and unused str_list name parameter
 
