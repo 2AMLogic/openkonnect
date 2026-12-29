@@ -178,45 +178,53 @@ def _is_coverage(entry: Any) -> bool:
     )
 
 
+def parse_report(
+    document: Any, returncode: int, expected: dict[str, int]
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], bool]:
+    """``(findings, coverage, coverage_complete)`` of one decoded ``detect-mistakes`` report.
+
+    Shared with PLC-01. ``expected`` is the number of checks of each category the
+    run covered. Raises ``KeyError``, ``TypeError``, ``AttributeError`` or
+    ``ValueError`` when the report cannot be read or contradicts itself.
+    """
+    if document["schema_version"] != F.SUPPORTED_SCHEMA_VERSION:
+        raise ValueError(f"findings schema_version {document['schema_version']!r}")
+    found = document["findings"]
+    if not isinstance(found, list) or not all(map(_is_scan_finding, found)):
+        raise ValueError("findings is not a list of findings")
+    summary = document["summary"]
+    counted = sum(summary[k] for k in ("errors", "warnings", "info", "waived"))
+    if counted != len(found):
+        raise ValueError(f"the summary counts {counted} findings and {len(found)} are listed")
+    if returncode == 1 and not summary["errors"]:
+        raise ValueError("exit code 1 with no errors")
+    coverage = document["coverage"]
+    if not isinstance(coverage, list) or not all(map(_is_coverage, coverage)):
+        raise ValueError("coverage is not a list of check outcomes")
+    ran = Counter(entry["category"] for entry in coverage)
+    if ran != Counter(expected):
+        raise ValueError(f"coverage has {dict(ran)} checks, expected {expected}")
+    complete = document["coverage_complete"]
+    if not isinstance(complete, bool):
+        raise ValueError("coverage_complete is not true or false")
+    return found, coverage, complete
+
+
 def _read_report(
     res: CommandResult, expected: dict[str, int]
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], bool]:
-    """``(findings, coverage, coverage_complete)`` of one run, all validated.
-
-    ``expected`` is the number of checks of each category the run covered.
-    """
+    """:func:`parse_report` of one run, with its failures as tool errors."""
     # 0: no errors found. 1: errors found, or kct could not scan the board.
     if res.returncode not in (0, 1):
         raise _failed("kct detect-mistakes failed, so there is no result.", **_tails(res))
     try:
-        document = json.loads(res.stdout)
-        if document["schema_version"] != F.SUPPORTED_SCHEMA_VERSION:
-            raise ValueError(f"findings schema_version {document['schema_version']!r}")
-        found = document["findings"]
-        if not isinstance(found, list) or not all(map(_is_scan_finding, found)):
-            raise ValueError("findings is not a list of findings")
-        summary = document["summary"]
-        counted = sum(summary[k] for k in ("errors", "warnings", "info", "waived"))
-        if counted != len(found):
-            raise ValueError(f"the summary counts {counted} findings and {len(found)} are listed")
-        if res.returncode == 1 and not summary["errors"]:
-            raise ValueError("exit code 1 with no errors")
-        coverage = document["coverage"]
-        if not isinstance(coverage, list) or not all(map(_is_coverage, coverage)):
-            raise ValueError("coverage is not a list of check outcomes")
-        ran = Counter(entry["category"] for entry in coverage)
-        if ran != Counter(expected):
-            raise ValueError(f"coverage has {dict(ran)} checks, expected {expected}")
-        complete = document["coverage_complete"]
-        if not isinstance(complete, bool):
-            raise ValueError("coverage_complete is not true or false")
+        return parse_report(json.loads(res.stdout), res.returncode, expected)
     except (KeyError, TypeError, AttributeError, ValueError) as e:
         raise _failed(
             "The output of kct detect-mistakes could not be read, so there is no result.",
             reason=f"{type(e).__name__}: {e}",
             **_tails(res),
         ) from None
-    return found, coverage, complete
 
 
 def _scan_snapshot(

@@ -1298,6 +1298,31 @@ transaction.
 - **Failure modes:** `kicad_tools_failed`. A missing outline means the report
   cannot pass, and it says so (C-5).
 - **Sources:** P-T4, P-T7, P-T8.
+- **Status:** built.
+- **As built** (kicad-tools 0.39.0): `scope` accepts `"board"`, `"selection"`
+  or a list of footprint refs. The selection matches footprint refs, pad
+  owners and the nets on selected items. A ref list matches only named
+  footprints, so a finding that names only a net is excluded. The problem list
+  and total follow the scope. The dry-run score and its feasibility describe
+  the whole board. If the optimizer fails, or any footprints on the board share
+  a ref (the optimizer looks positions up by ref), `score` is `null` and
+  `not_run` says why.
+  The verdict is `fail` for any problem in scope or an infeasible score when
+  `scope` is `"board"`. Otherwise it is `incomplete` if `not_run` lists any gaps
+  and `pass` if all checks ran.
+  `--require-outline` refuses an inferred boundary. kicad-tools checks
+  containment against the outline's bounding box, so any outline other than
+  one rectangle is listed in `not_run`. On such an outline kicad-tools may test
+  against the wrong boundary (a cutout, for example), so its off-board,
+  edge-clearance and edge-connector findings are listed in `unverified`,
+  outside `total` and the verdict, and an infeasible score counts only if it
+  has component overlap or DRC. The bypass-capacitor report is read and
+  validated by the same reader as REV-04. Refs are resolved on the captured
+  board: a ref shared by several footprints gives `ambiguous_reference`, and a
+  selection read from a board that has since changed gives `stale_input`. The bypass-capacitor
+  check reports incomplete coverage because SES-11 omits the schematic.
+  A failed command leaves the other commands' results available. Gaps remain
+  in `not_run` even when the verdict is `fail`.
 
 ### PLC-02 `propose_placement`
 - **Class:** file-level · **kicad-tools:** already in kicad-tools (`kct

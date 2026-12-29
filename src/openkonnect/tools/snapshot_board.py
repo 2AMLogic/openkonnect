@@ -23,6 +23,7 @@ import os
 import secrets
 import tempfile
 import time
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
@@ -273,6 +274,13 @@ def write_temporary_snapshot(capture: BoardCapture, directory: str) -> Snapshot:
             "The snapshot could not be written to a temporary directory. See details.",
             details={"exception": err.details.get("exception")},
         ) from None
+
+
+@contextlib.contextmanager
+def temporary_snapshot(capture: BoardCapture, *, prefix: str) -> Iterator[Snapshot]:
+    """Keep the snapshot and its parent private for the duration of a kct analysis."""
+    with tempfile.TemporaryDirectory(prefix=prefix) as root:
+        yield write_temporary_snapshot(capture, os.path.join(root, "board"))
 
 
 def _load_check(snapshot: Snapshot, runner: Runner, kct: str | None) -> dict[str, Any]:

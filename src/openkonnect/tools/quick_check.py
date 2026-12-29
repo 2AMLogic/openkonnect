@@ -21,9 +21,7 @@ that cannot be read in full is an error rather than an empty list.
 from __future__ import annotations
 
 import json
-import os
 import re
-import tempfile
 import time
 from typing import Any
 
@@ -33,12 +31,7 @@ from ..kct import CommandResult, Runner, default_runner, find_kct
 from ..session import Session
 from . import findings as F
 from .common import check_str, str_list
-from .snapshot_board import (
-    BoardCapture,
-    Snapshot,
-    capture_board,
-    write_temporary_snapshot,
-)
+from .snapshot_board import BoardCapture, Snapshot, capture_board, temporary_snapshot
 
 #: Bound on ``kct check``, in seconds. Reported in ``meta``.
 CHECK_TIMEOUT_S = 120.0
@@ -264,8 +257,7 @@ def quick_check(
         if not r["ok"]:
             return done(r["error"])
         capture: BoardCapture = r["capture"]
-        with tempfile.TemporaryDirectory(prefix="openkonnect-check-") as root:
-            snapshot = write_temporary_snapshot(capture, os.path.join(root, "board"))
+        with temporary_snapshot(capture, prefix="openkonnect-check-") as snapshot:
             record.update(
                 source="snapshot",
                 board={"path": capture.board_path, "project_dir": capture.project_dir},
