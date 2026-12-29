@@ -44,6 +44,9 @@ from openkonnect.tools import (  # noqa: E402
     board_summary as board_summary_mod,
 )
 from openkonnect.tools import (  # noqa: E402
+    compare_with_disk as compare_mod,
+)
+from openkonnect.tools import (  # noqa: E402
     design_rules as design_rules_mod,
 )
 from openkonnect.tools import (  # noqa: E402
@@ -1487,13 +1490,27 @@ def generate_traces(model: dict[str, Any]) -> list[dict[str, Any]]:
         t1_s7 = _run_normalized(
             session.run_tool(view_state_mod.view_state), tmp_dir, elapsed_ms=1.2
         )
+        # The unsaved edit here is one kct pcb diff does not compare, so it reports nothing.
+        t1_s8 = _run_normalized(
+            compare_mod.compare_with_disk(
+                session,
+                runner=lambda _argv, _timeout, _cwd: CommandResult(0, '{"items": []}', ""),
+                kct="/usr/local/bin/kct",
+            ),
+            tmp_dir,
+            elapsed_ms=52.0,
+        )
+        t1_s8["time"] = "2026-12-25T12:00:00.000+00:00"
 
         trace_1 = {
             "id": "trace-01-overview",
-            "index_label": "01 · SES-01 / LAY-01 / LAY-08 / LAY-07 / SES-11 / LAY-09 / SES-16",
+            "index_label": (
+                "01 · SES-01 / LAY-01 / LAY-08 / LAY-07 / SES-11 / LAY-09 / SES-16 / SES-12"
+            ),
             "name": "Session & 4L Board Overview",
             "short_desc": (
-                "Probe the IPC socket, live 4L summary, outline, stackup, snapshot, rules, view."
+                "Probe the IPC socket, live 4L summary, outline, stackup, snapshot, rules, view, "
+                "compare."
             ),
             "steps": [
                 {
@@ -1744,6 +1761,40 @@ def generate_traces(model: dict[str, Any]) -> list[dict[str, Any]]:
                         "show_airwires": False,
                         "highlight_outline": False,
                         "dirty_badge": {"tone": "cyan", "label": "active: In1.Cu (GND.Cu)"},
+                    },
+                },
+                {
+                    "step_num": 8,
+                    "label": "compare_with_disk",
+                    "tool": "compare_with_disk",
+                    "spec_id": "SES-12",
+                    "ipc_badge": {"state": "ready", "text": "IPC: REACHABLE · KiCad 10.0.7"},
+                    "narrative": (
+                        "Asks how the editor's board differs from the saved file. The texts are "
+                        "not equal and kct pcb diff finds no item that differs, so the answer is "
+                        "unknown."
+                    ),
+                    "request": {
+                        "method": "tools/call",
+                        "params": {"name": "compare_with_disk", "arguments": {}},
+                    },
+                    "response": t1_s8,
+                    "protocol_notes": [
+                        {
+                            "title": "No Items Is Not A Match",
+                            "contract": "SES-12 / C-5",
+                            "body": (
+                                "kct pcb diff compares only part of a board. differs is false "
+                                "only when the editor's text equals the saved file."
+                            ),
+                        },
+                    ],
+                    "canvas_state": {
+                        "ipc_mode": "reachable",
+                        "routed_can": False,
+                        "show_airwires": False,
+                        "highlight_outline": False,
+                        "dirty_badge": {"tone": "cyan", "label": "differs: unknown"},
                     },
                 },
             ],

@@ -648,6 +648,20 @@ control, and grouping edits into transactions. Every entry here is live-editor.
   reports only `differs` (as `unknown` when it could not compare) and gives the
   basis it used. These snapshot and diff failures add no new error codes.
 - **Sources:** P-R1, P-R2, P-D4, P-T10.
+- **Status:** built.
+- **As built:** `kinds` takes `footprints` (pads included), `copper`, `zones`
+  and `graphics`; omitted or empty means all four. `differs` is `false` only
+  when the editor's text is byte-identical to the saved file, or equal under
+  SES-11's measured token comparison (`basis` `bytes` or `canonical`); nothing
+  else then runs. Otherwise `basis` is `kct_pcb_diff`: the snapshot is compared
+  with a copy of the saved file, bounded at 60 s, and `differs` is `true` when
+  an item of an asked-for kind differs. With none it is `unknown`, never
+  `false`, because `kct pcb diff` (0.29.0, black-box run 2026-12-29) reports
+  nothing for, among other things, added board text, a changed board thickness
+  or a moved reference field (C-5). `other_kinds_differ` names differences in
+  kinds not asked for. A `basis` of `none` means nothing was compared:
+  `basis_note` says why, and there is no summary. Not yet run against a live
+  KiCad.
 
 ### SES-13 `select_items`
 - **Class:** live-editor · **kicad-tools:** n/a · **KiCad:** 10.0 ·

@@ -11,23 +11,26 @@ Selection and findings (#5): ``get_selection`` (SES-08, read-only) and
 ``board_outline`` (LAY-08) and ``view_state`` (SES-16, read half), read-only.
 ``design_rules`` (LAY-09), read-only, from the saved project files.
 ``snapshot_board`` (SES-11) writes new files only: the editor and the saved
-board are untouched.
+board are untouched. ``compare_with_disk`` (SES-12) is read-only: it removes
+the temporary files it compares.
 """
 
 from __future__ import annotations
 
 import json
 from collections.abc import Callable
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 import anyio
 from mcp.server.fastmcp import FastMCP
 from mcp.types import CallToolResult, TextContent, ToolAnnotations
+from pydantic import WithJsonSchema
 
 from . import __version__
 from .session import Session
 from .tools import board_outline as board_outline_mod
 from .tools import board_summary as board_summary_mod
+from .tools import compare_with_disk as compare_mod
 from .tools import design_rules as design_rules_mod
 from .tools import footprint_pads as footprint_pads_mod
 from .tools import get_selection as get_selection_mod
@@ -64,6 +67,21 @@ _CHOOSES = ToolAnnotations(readOnlyHint=False, destructiveHint=False, openWorldH
 _SNAPSHOTS = ToolAnnotations(readOnlyHint=False, destructiveHint=False, openWorldHint=False)
 #: Reloading can discard unsaved editor state (only with discard_unsaved).
 _RELOADS = ToolAnnotations(readOnlyHint=False, destructiveHint=True, openWorldHint=False)
+
+
+#: ``compare_with_disk``'s ``kinds``. The schema advertises the list; any value is
+#: let through so that a malformed one is ``invalid_argument`` (SES-12).
+_DiffKinds = Annotated[
+    Any,
+    WithJsonSchema(
+        {
+            "anyOf": [
+                {"type": "array", "items": {"type": "string", "enum": list(compare_mod.KINDS)}},
+                {"type": "null"},
+            ]
+        }
+    ),
+]
 
 
 def _to_result(payload: dict[str, Any]) -> CallToolResult:
@@ -224,6 +242,16 @@ def build_server(session: Session | None = None) -> FastMCP:
         # kct load check by its own timeout with the session lock free.
         payload = await anyio.to_thread.run_sync(
             lambda: snapshot_mod.snapshot_board(session, output_dir),
+            abandon_on_cancel=True,
+        )
+        return _to_result(payload)
+
+    @tool(compare_mod.DESCRIPTION, _READ_ONLY)
+    async def compare_with_disk(kinds: _DiffKinds = None) -> CallToolResult:
+        # Not wrapped in run_tool: the capture is bounded by it inside, and
+        # kct pcb diff by its own timeout with the session lock free.
+        payload = await anyio.to_thread.run_sync(
+            lambda: compare_mod.compare_with_disk(session, kinds),
             abandon_on_cancel=True,
         )
         return _to_result(payload)
