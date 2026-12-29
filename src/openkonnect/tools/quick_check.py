@@ -130,9 +130,9 @@ def _not_run(document: dict[str, Any]) -> tuple[list[str], list[dict[str, Any]]]
             ran.append(name)
         else:
             not_run.append({"check": name, "state": entry["state"], "reason": entry.get("reason")})
-    # "overall" and "schematic_missing" are not sub-checks.
+    # Ignore informational entries such as "schematic", which have no check status.
     for name, entry in document["meta_checks"].items():
-        if isinstance(entry, dict) and entry["status"] == "NOT RUN":
+        if isinstance(entry, dict) and entry.get("status") == "NOT RUN":
             not_run.append({"check": name, "state": "not_run", "reason": entry.get("detail")})
     return ran, not_run
 

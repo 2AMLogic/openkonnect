@@ -1,8 +1,8 @@
 """REV-01 ``quick_check`` against a fake PCB editor.
 
-The checks run the installed, locked ``kct check`` on boards derived from the
-selection fixture. A stub runner stands in only where the test is about how a
-run of ``kct`` ends. After every call the temporary directory must be gone.
+The integration tests run the installed ``kct check`` on the selection fixture,
+an edited copy and an empty board. A stub runner exercises specific report
+shapes and failures. After every call the temporary directory must be gone.
 """
 
 from __future__ import annotations
@@ -14,7 +14,6 @@ from pathlib import Path
 
 import anyio
 import pytest
-from kicad_tools.cli.check_categories import CHECK_CATEGORIES
 from mcp.shared.memory import create_connected_server_and_client_session
 
 from openkonnect.backend import BoardRef
@@ -36,12 +35,18 @@ SHORTED = (
     '(uuid "6f1d1a3e-9000-4000-8000-000000000001"))\n)\n'
 )
 
-#: An outline and nothing else.
-EMPTY = (
-    SAVED[: SAVED.index("\t(footprint ")]
-    + SAVED[SAVED.index("\t(gr_rect") :].split("\t(segment", 1)[0].rstrip()
-    + "\n)\n"
+#: An empty two-layer board with a declared copper thickness for the fab checks.
+EMPTY = """(kicad_pcb (version 20241229) (generator "openkonnect-fixture")
+    (general (thickness 1.6))
+    (layers (0 "F.Cu" signal) (2 "B.Cu" signal) (25 "Edge.Cuts" user))
+    (setup (stackup
+        (layer "F.Cu" (type "copper") (thickness 0.035))
+        (layer "dielectric 1" (type "core") (thickness 1.53) (material "FR4"))
+        (layer "B.Cu" (type "copper") (thickness 0.035))))
+    (gr_rect (start 100 50) (end 130 70) (stroke (width 0.1) (type default))
+        (fill no) (layer "Edge.Cuts") (uuid "6f1d1a3e-3000-4000-8000-000000000001"))
 )
+"""
 
 #: The only backend calls a check may make: nothing saves, reverts or selects.
 READ_CALLS = {"ping", "open_boards", "board_text", "kicad_version"}
@@ -84,6 +89,29 @@ def rules(result) -> set[str]:
 
 def not_run(result) -> dict[str, dict]:
     return {e["check"]: e for e in result["not_run"]}
+
+
+def check_and_verify_coverage(ref, *, only=None):
+    """Compare the result with the coverage and meta-checks in the actual CLI report."""
+    document = {}
+
+    def record(argv, timeout_s, cwd):
+        res = default_runner(argv, timeout_s, cwd)
+        document.update(json.loads(res.stdout))
+        return res
+
+    r = check(ref, only=only, runner=record)
+    assert r["ok"], r
+    expected = {(name, row["state"]) for name, row in document["coverage"].items()}
+    expected.update(
+        (name, "not_run")
+        for name, row in document["meta_checks"].items()
+        if isinstance(row, dict) and row.get("status") == "NOT RUN"
+    )
+    reported = {(name, "checked") for name in r["checks_run"]}
+    reported.update((row["check"], row["state"]) for row in r["not_run"])
+    assert reported == expected
+    return r
 
 
 def report(argv, **changes) -> dict:
@@ -143,7 +171,7 @@ def test_unsaved_edit_is_checked_and_the_saved_file_is_untouched(project):
 
 
 def test_checks_that_did_not_run_are_listed_with_their_reason(project):
-    r = check(project[1])
+    r = check_and_verify_coverage(project[1])
     missing = not_run(r)
     assert set(missing) >= META_NOT_RUN
     assert all(missing[n]["state"] == "not_run" and missing[n]["reason"] for n in META_NOT_RUN)
@@ -154,19 +182,31 @@ def test_checks_that_did_not_run_are_listed_with_their_reason(project):
     }
     assert missing["courtyard_overlap"]["state"] == "unknown"
     assert "clearance" in r["checks_run"]
-    # Every check kct knows is on one list or the other.
-    assert set(r["checks_run"]) | set(missing) == set(CHECK_CATEGORIES) | META_NOT_RUN
+
+
+def test_meta_checks_ignore_metadata_without_a_status(project):
+    meta_checks = {
+        "schematic": {"path": None, "source": None},
+        "erc": {"status": "NOT RUN", "detail": "no schematic discovered next to PCB"},
+    }
+    r = check(project[1], runner=stub(verdict="pass", meta_checks=meta_checks))
+
+    assert r["ok"], r
+    assert r["checks_run"] == ["clearance"]
+    assert r["not_run"] == [
+        {"check": "erc", "state": "not_run", "reason": "no schematic discovered next to PCB"}
+    ]
+    assert r["verdict"] == "incomplete"
 
 
 @pytest.mark.parametrize("only", [["clearance"], "clearance", ["Clearance", "clearance"]])
 def test_checks_left_out_by_only_are_not_run(project, only):
-    r = check(project[1], only=only)
-    assert r["ok"], r  # kct exits 2: a normal result
+    r = check_and_verify_coverage(project[1], only=only)
     assert r["only"] == r["checks_run"] == ["clearance"]
     assert r["findings"] == []
     assert r["verdict"] == "incomplete"
     missing = not_run(r)
-    assert set(missing) == (set(CHECK_CATEGORIES) - {"clearance"}) | META_NOT_RUN
+    assert set(missing) >= META_NOT_RUN
     assert "--only" in missing["connectivity"]["reason"]
 
 
