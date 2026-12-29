@@ -73,6 +73,9 @@ _UNKNOWN_MFR = re.compile(r"argument --mfr/-m: invalid choice: .*?\(choose from 
 _SEVERITY_ORDER = {"error": 0, "warning": 1, "info": 2}
 _OUTPUT_TAIL = 2000
 #: The ``meta_checks`` entries that are sub-checks, and the statuses they report.
+#: Coverage is complete or there is no result: a report that lacks one of these,
+#: or gives it another status, is an error. So a ``kct`` that drops or renames one
+#: fails every call until this list is updated with the pin.
 _META_CHECKS = ("drc", "erc", "lvs", "manifest")
 _META_STATUSES = ("PASSED", "FAILED", "NOT RUN")
 

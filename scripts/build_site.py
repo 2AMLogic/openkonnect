@@ -1475,6 +1475,7 @@ def _check_runner(argv: list[str], _timeout: float, _cwd: str | None) -> Command
             "match_group_length_skew": unchecked,
         },
         "meta_checks": {
+            "drc": {"status": "FAILED", "detail": "1 error(s)"},
             "erc": {"status": "NOT RUN", "detail": "no schematic discovered next to PCB"},
             "lvs": {"status": "NOT RUN", "detail": "no schematic discovered; cannot compare"},
             "manifest": {"status": "NOT RUN", "detail": "no manufacturing bundle"},
