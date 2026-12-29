@@ -53,6 +53,9 @@ from openkonnect.tools import (  # noqa: E402
     design_rules as design_rules_mod,
 )
 from openkonnect.tools import (  # noqa: E402
+    fab_cost_estimate as cost_mod,
+)
+from openkonnect.tools import (  # noqa: E402
     footprint_pads as footprint_pads_mod,
 )
 from openkonnect.tools import (  # noqa: E402
@@ -1556,6 +1559,65 @@ def _mistake_runner(argv: list[str], _timeout: float, _cwd: str | None) -> Comma
     return CommandResult(0, json.dumps(report), "")
 
 
+def _cost_runner(argv: list[str], _timeout: float, _cwd: str | None) -> CommandResult:
+    """``kct estimate cost`` for the trace: an offline report for a few parts."""
+
+    def item(ref: str, value: str, quantity: int, unit: float, extended: float) -> dict:
+        return {
+            "reference": ref,
+            "value": value,
+            "mpn": None,
+            "lcsc": None,
+            "quantity": quantity,
+            "unit_cost": unit,
+            "extended_cost": extended,
+            "in_stock": True,
+            "is_basic": False,
+            "pricing_source": "estimated",
+            "lookup_unavailable": False,
+        }
+
+    report = {
+        "manufacturer": "jlcpcb",
+        "quantity": 10,
+        "currency": "USD",
+        "summary": {
+            "pcb_cost_per_unit": 1.87,
+            "component_cost_per_unit": 0.61,
+            "assembly_cost_per_unit": 1.0,
+            "total_per_unit": 3.48,
+            "total_for_quantity": 34.8,
+        },
+        "pcb": {
+            "cost_per_unit": 1.87,
+            "total_cost": 18.7,
+            "breakdown": {"base": 2.0, "area": 4.0, "layers": 16.0, "finish": 0.0},
+            "specs": {"width_mm": 50.0, "height_mm": 40.0, "layer_count": 4},
+        },
+        "components": {
+            "cost_per_unit": 0.61,
+            "total_parts": 5,
+            "unique_parts": 4,
+            "breakdown": {"Capacitors": 0.006, "Connectors": 0.1, "Resistors": 0.004, "ICs": 0.5},
+            "items": [
+                item("C12", "100n", 2, 0.003, 0.01),
+                item("J2", "CAN", 1, 0.1, 0.1),
+                item("R9", "120", 1, 0.004, 0.0),
+                item("U4", "SN65HVD230", 1, 0.5, 0.5),
+            ],
+        },
+        "assembly": {
+            "cost_per_unit": 1.0,
+            "total_cost": 10.0,
+            "breakdown": {"smt": 0.34, "through_hole": 0.0, "setup": 9.5},
+            "specs": {"smt_parts": 5, "through_hole_parts": 0, "double_sided": False},
+        },
+        "cost_drivers": ["4-layer board adds $16.00"],
+        "optimization_suggestions": ["Consider 2-layer design to save $1.60/unit"],
+    }
+    return CommandResult(0, json.dumps(report), "")
+
+
 # -- 3. Generate All 5 Realistic Multi-Step Live-Session Traces --------------
 
 
@@ -1667,17 +1729,23 @@ def generate_traces(model: dict[str, Any]) -> list[dict[str, Any]]:
             elapsed_ms=2100.0,
         )
         t1_s11["snapshot"]["time"] = "2026-12-25T12:00:00.000+00:00"
+        t1_s12 = _run_normalized(
+            cost_mod.fab_cost_estimate(session, runner=_cost_runner, kct="/usr/local/bin/kct"),
+            tmp_dir,
+            elapsed_ms=900.0,
+        )
+        t1_s12["snapshot"]["time"] = "2026-12-25T12:00:00.000+00:00"
 
         trace_1 = {
             "id": "trace-01-overview",
             "index_label": (
                 "01 · SES-01 / LAY-01 / LAY-08 / LAY-07 / SES-11 / LAY-09 / "
-                "SES-16 / SES-12 / LAY-18 / REV-01 / REV-04"
+                "SES-16 / SES-12 / LAY-18 / REV-01 / REV-04 / MFG-04"
             ),
             "name": "Session & 4L Board Overview",
             "short_desc": (
                 "Probe the IPC socket, live 4L summary, outline, stackup, snapshot, rules, view, "
-                "compare, render, check."
+                "compare, render, check, cost."
             ),
             "steps": [
                 {
@@ -2061,6 +2129,40 @@ def generate_traces(model: dict[str, Any]) -> list[dict[str, Any]]:
                         "show_airwires": False,
                         "highlight_outline": False,
                         "dirty_badge": {"tone": "cyan", "label": "signoff: false"},
+                    },
+                },
+                {
+                    "step_num": 12,
+                    "label": "fab_cost_estimate",
+                    "tool": "fab_cost_estimate",
+                    "spec_id": "MFG-04",
+                    "ipc_badge": {"state": "ready", "text": "IPC: REACHABLE · KiCad 10.0.7"},
+                    "narrative": (
+                        "Asks what the board in the editor may cost to fabricate and assemble. "
+                        "kct estimate cost runs on a temporary snapshot, offline by default."
+                    ),
+                    "request": {
+                        "method": "tools/call",
+                        "params": {"name": "fab_cost_estimate", "arguments": {}},
+                    },
+                    "response": t1_s12,
+                    "protocol_notes": [
+                        {
+                            "title": "An Estimate, Partly Built",
+                            "contract": "MFG-04",
+                            "body": (
+                                "Not a quote. Assembly details are inferred from the PCB and "
+                                "listed in assumptions; caller-supplied assembly options are "
+                                "pending."
+                            ),
+                        },
+                    ],
+                    "canvas_state": {
+                        "ipc_mode": "reachable",
+                        "routed_can": False,
+                        "show_airwires": False,
+                        "highlight_outline": False,
+                        "dirty_badge": {"tone": "cyan", "label": "quote: false"},
                     },
                 },
             ],

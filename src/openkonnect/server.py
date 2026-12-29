@@ -14,14 +14,15 @@ Selection and findings (#5): ``get_selection`` (SES-08, read-only) and
 board are untouched. ``compare_with_disk`` (SES-12) and ``render_board``
 (LAY-18) are read-only: they remove the temporary files they use, as do
 ``quick_check`` (REV-01), design-rule findings for the open board, and
-``mistake_scan`` (REV-04), its common design mistakes.
+``mistake_scan`` (REV-04), its common design mistakes, and ``fab_cost_estimate``
+(MFG-04, partly built), a cost estimate.
 """
 
 from __future__ import annotations
 
 import base64
 import json
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from typing import Annotated, Any, Literal
 
 import anyio
@@ -35,6 +36,7 @@ from .tools import board_outline as board_outline_mod
 from .tools import board_summary as board_summary_mod
 from .tools import compare_with_disk as compare_mod
 from .tools import design_rules as design_rules_mod
+from .tools import fab_cost_estimate as cost_mod
 from .tools import footprint_pads as footprint_pads_mod
 from .tools import get_selection as get_selection_mod
 from .tools import layers_and_stackup as layers_and_stackup_mod
@@ -71,6 +73,8 @@ _SELECTS = ToolAnnotations(readOnlyHint=False, destructiveHint=False, openWorldH
 _CHOOSES = ToolAnnotations(readOnlyHint=False, destructiveHint=False, openWorldHint=False)
 #: Writes new files and nothing else: no document change, nothing overwritten.
 _SNAPSHOTS = ToolAnnotations(readOnlyHint=False, destructiveHint=False, openWorldHint=False)
+#: Changes nothing; with online_pricing, kct may contact LCSC.
+_ESTIMATES = ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=True)
 #: Reloading can discard unsaved editor state (only with discard_unsaved).
 _RELOADS = ToolAnnotations(readOnlyHint=False, destructiveHint=True, openWorldHint=False)
 
@@ -140,6 +144,39 @@ _ProfileName = Annotated[
 ]
 
 
+#: ``fab_cost_estimate``'s arguments, for the schema only: the tool gets them as
+#: sent, see ``_Server``.
+_Quantity = Annotated[
+    Any,
+    WithJsonSchema({"type": "integer", "minimum": 1, "default": cost_mod.DEFAULT_QUANTITY}),
+]
+_Manufacturer = Annotated[
+    Any,
+    WithJsonSchema(
+        {"type": "string", "enum": list(cost_mod.MANUFACTURERS), "default": cost_mod.DEFAULT_MFR}
+    ),
+]
+_OnlinePricing = Annotated[Any, WithJsonSchema({"type": "boolean", "default": False})]
+
+
+class _Server(FastMCP):
+    """FastMCP, except that a tool in ``as_sent`` gets its arguments exactly as sent.
+
+    FastMCP drops arguments a tool does not declare and converts the declared
+    ones, so such a tool could not refuse either.
+    """
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        self.as_sent: dict[str, Callable[[dict[str, Any]], Awaitable[CallToolResult]]] = {}
+        super().__init__(*args, **kwargs)
+
+    async def call_tool(self, name: str, arguments: dict[str, Any]) -> Any:
+        handler = self.as_sent.get(name)
+        if handler is None:
+            return await super().call_tool(name, arguments)
+        return await handler(arguments)
+
+
 def _to_result(payload: dict[str, Any]) -> CallToolResult:
     return CallToolResult(
         content=[TextContent(type="text", text=json.dumps(payload, indent=2, default=str))],
@@ -150,7 +187,7 @@ def _to_result(payload: dict[str, Any]) -> CallToolResult:
 
 def build_server(session: Session | None = None) -> FastMCP:
     session = session or Session()
-    mcp = FastMCP("openkonnect", instructions=INSTRUCTIONS)
+    mcp = _Server("openkonnect", instructions=INSTRUCTIONS)
     mcp._mcp_server.version = __version__
 
     async def run(body: Callable[[Session], dict[str, Any]]) -> CallToolResult:
@@ -331,6 +368,25 @@ def build_server(session: Session | None = None) -> FastMCP:
             abandon_on_cancel=True,
         )
         return _to_result(payload)
+
+    async def estimate(arguments: dict[str, Any]) -> CallToolResult:
+        # Not wrapped in run_tool: the capture is bounded by it inside, and
+        # kct estimate cost by its own timeout with the session lock free.
+        payload = await anyio.to_thread.run_sync(
+            lambda: cost_mod.fab_cost_estimate(session, arguments),
+            abandon_on_cancel=True,
+        )
+        return _to_result(payload)
+
+    @tool(cost_mod.DESCRIPTION, _ESTIMATES)
+    async def fab_cost_estimate(
+        quantity: _Quantity = cost_mod.DEFAULT_QUANTITY,
+        mfr: _Manufacturer = cost_mod.DEFAULT_MFR,
+        online_pricing: _OnlinePricing = False,
+    ) -> CallToolResult:
+        return await estimate({"quantity": quantity, "mfr": mfr, "online_pricing": online_pricing})
+
+    mcp.as_sent["fab_cost_estimate"] = estimate
 
     @tool(render_mod.DESCRIPTION, _READ_ONLY)
     async def render_board(

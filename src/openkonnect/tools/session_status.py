@@ -61,6 +61,7 @@ _BOARD_TOOLS = (
     "compare_with_disk",
     "quick_check",
     "mistake_scan",
+    "fab_cost_estimate",
     "render_board",
     "design_rules",
 )
@@ -74,6 +75,7 @@ _FILE_TOOLS = (
     "compare_with_disk",
     "quick_check",
     "mistake_scan",
+    "fab_cost_estimate",
     "render_board",
     "design_rules",
 )
@@ -84,6 +86,7 @@ _KCT_TOOLS = (
     "snapshot_board",
     "quick_check",
     "mistake_scan",
+    "fab_cost_estimate",
     "render_board",
 )
 
