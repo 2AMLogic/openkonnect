@@ -23,7 +23,6 @@ from __future__ import annotations
 import json
 import re
 import time
-from collections import Counter
 from typing import Any
 
 from .. import errors as E
@@ -68,7 +67,6 @@ _CHECK_NAME = re.compile(r"[A-Za-z0-9_]+")
 _UNKNOWN_CHECK = re.compile(r"Unknown check category: '([^']*)'")
 _AVAILABLE = re.compile(r"^Available: (.+)$", re.M)
 _UNKNOWN_MFR = re.compile(r"argument --mfr/-m: invalid choice: .*?\(choose from (.+)\)")
-_SEVERITY_ORDER = {"error": 0, "warning": 1, "info": 2}
 _OUTPUT_TAIL = 2000
 #: The ``meta_checks`` entries that are sub-checks, and the statuses they report.
 #: Coverage is complete or there is no result: a report that lacks one of these,
@@ -194,33 +192,6 @@ def _read_report(res: CommandResult, snapshot: Snapshot) -> dict[str, Any]:
     }
 
 
-def _bounded(found: list[dict[str, Any]]) -> dict[str, Any]:
-    """The first ``MAX_FINDINGS``, worst first, with counts of the full set."""
-    live = [f for f in found if not f.get("waived")]
-    severities = Counter(f["severity"] for f in live)
-    ordered = sorted(
-        found,
-        key=lambda f: (
-            bool(f.get("waived")),
-            _SEVERITY_ORDER.get(f["severity"], len(_SEVERITY_ORDER)),
-        ),
-    )
-    listed = ordered[:MAX_FINDINGS]
-    return {
-        "counts": {
-            "total": len(found),
-            "returned": len(listed),
-            "errors": severities["error"],
-            "warnings": severities["warning"],
-            "infos": severities["info"],
-            "waived": len(found) - len(live),
-            "by_rule": dict(Counter(str(f.get("rule_id")) for f in found).most_common()),
-        },
-        "truncated": len(listed) < len(found),
-        "findings": listed,
-    }
-
-
 def _check(
     snapshot: Snapshot, mfr: str | None, only: list[str] | None, runner: Runner, kct: str | None
 ) -> dict[str, Any]:
@@ -311,7 +282,7 @@ def quick_check(
             scope_note=_SCOPE_NOTE,
             schema_version=F.SUPPORTED_SCHEMA_VERSION,
             pcb_sha256=snapshot.sha256,
-            **_bounded(report["findings"]),
+            **F.bounded(report["findings"], MAX_FINDINGS),
         )
     except OpenKonnectError as err:
         return done(err.to_dict())

@@ -77,6 +77,9 @@ from openkonnect.tools import (  # noqa: E402
     list_zones as list_zones_mod,
 )
 from openkonnect.tools import (  # noqa: E402
+    mistake_scan as mistake_scan_mod,
+)
+from openkonnect.tools import (  # noqa: E402
     placement_report as placement_mod,
 )
 from openkonnect.tools import (  # noqa: E402
@@ -966,7 +969,10 @@ def _kicad_editor_sexpr(tag: str) -> str:
         '(version 20260206) (generator "pcbnew") (generator_version "10.0")\n'
         f'\t\t(layer "F.Cu") (at 125.5 70.5) (descr {json.dumps(tag)})\n'
         '\t\t(fp_text reference "U1" (at 0 0) (layer "F.SilkS") '
-        "(effects (font (size 1 1) (thickness 0.15))))))\n"
+        "(effects (font (size 1 1) (thickness 0.15)))))\n"
+        '\t(footprint "Package_SO:SOIC-8_3.9x4.9mm_P1.27mm" (layer "F.Cu") (at 138.5 77.5)\n'
+        '\t\t(property "Reference" "U4" (at 0 0) (layer "F.SilkS")))\n'
+        '\t(gr_rect (start 100 50) (end 160 95) (layer "Edge.Cuts")))\n'
     )
 
 
@@ -1528,6 +1534,66 @@ def _check_runner(argv: list[str], _timeout: float, _cwd: str | None) -> Command
     return CommandResult(2, json.dumps(report), "")
 
 
+def _mistake_runner(argv: list[str], _timeout: float, _cwd: str | None) -> CommandResult:
+    """``kct detect-mistakes`` for the trace: the category list, then one category a run."""
+    if "--list-categories" in argv:
+        checks = {
+            "bypass_capacitor": 1,
+            "crystal_oscillator": 2,
+            "differential_pair": 1,
+            "power_trace": 1,
+            "thermal_management": 1,
+            "emi_shielding": 0,
+            "decoupling": 2,
+            "grounding": 0,
+            "via_placement": 1,
+            "manufacturability": 2,
+            "connectivity": 2,
+            "bom_health": 1,
+        }
+        listing = "".join(f"\n{n}\n  {n}\n  Checks: {c}\n" for n, c in checks.items())
+        return CommandResult(0, f"{listing}\nTotal categories: {len(checks)}\n", "")
+
+    found: list[dict[str, Any]] = []
+    coverage: list[dict[str, Any]] = []
+    if "--category=power_trace" in argv:
+        found.append(
+            {
+                "schema_version": 1,
+                "rule_id": "mistake.power_trace_width",
+                "severity": "warning",
+                "message": (
+                    "Power trace too narrow: Power trace on +3V3 is only 0.2mm wide. Narrow "
+                    "power traces cause voltage drop and can overheat under load."
+                ),
+                "refs": [],
+                "pads": [],
+                "nets": ["+3V3"],
+                "point": None,
+                "bbox": None,
+                "layer": None,
+                "waived": False,
+            }
+        )
+        coverage.append(
+            {
+                "check_name": "PowerTraceWidthCheck",
+                "category": "power_trace",
+                "status": "ran",
+                "reason": None,
+                "rule_id": "mistake.power_trace_width",
+            }
+        )
+    report = {
+        "schema_version": 1,
+        "summary": {"errors": 0, "warnings": len(found), "info": 0, "waived": 0},
+        "findings": found,
+        "coverage": coverage,
+        "coverage_complete": True,
+    }
+    return CommandResult(0, json.dumps(report), "")
+
+
 # -- 3. Generate All 5 Realistic Multi-Step Live-Session Traces --------------
 
 
@@ -1627,21 +1693,33 @@ def generate_traces(model: dict[str, Any]) -> list[dict[str, Any]]:
             elapsed_ms=1800.0,
         )
         t1_s10["snapshot"]["time"] = "2026-12-25T12:00:00.000+00:00"
-
+        mistake_args = {"categories": ["power_trace", "emi_shielding"]}
         t1_s11 = _run_normalized(
+            mistake_scan_mod.mistake_scan(
+                session,
+                **mistake_args,
+                runner=_mistake_runner,
+                kct="/usr/local/bin/kct",
+            ),
+            tmp_dir,
+            elapsed_ms=2100.0,
+        )
+        t1_s11["snapshot"]["time"] = "2026-12-25T12:00:00.000+00:00"
+
+        t1_s12 = _run_normalized(
             placement_mod.placement_report(
                 session, ["U4"], runner=_placement_runner, kct="/usr/local/bin/kct"
             ),
             tmp_dir,
             elapsed_ms=1600.0,
         )
-        t1_s11["snapshot"]["time"] = "2026-12-25T12:00:00.000+00:00"
+        t1_s12["snapshot"]["time"] = "2026-12-25T12:00:00.000+00:00"
 
         trace_1 = {
             "id": "trace-01-overview",
             "index_label": (
                 "01 · SES-01 / LAY-01 / LAY-08 / LAY-07 / SES-11 / LAY-09 / "
-                "SES-16 / SES-12 / LAY-18 / REV-01 / PLC-01"
+                "SES-16 / SES-12 / LAY-18 / REV-01 / REV-04 / PLC-01"
             ),
             "name": "Session & 4L Board Overview",
             "short_desc": (
@@ -2001,6 +2079,39 @@ def generate_traces(model: dict[str, Any]) -> list[dict[str, Any]]:
                 },
                 {
                     "step_num": 11,
+                    "label": "mistake_scan",
+                    "tool": "mistake_scan",
+                    "spec_id": "REV-04",
+                    "ipc_badge": {"state": "ready", "text": "IPC: REACHABLE · KiCad 10.0.7"},
+                    "narrative": (
+                        "Looks for common design mistakes in two categories. kct detect-mistakes "
+                        "runs on a temporary snapshot, once per category."
+                    ),
+                    "request": {
+                        "method": "tools/call",
+                        "params": {"name": "mistake_scan", "arguments": mistake_args},
+                    },
+                    "response": t1_s11,
+                    "protocol_notes": [
+                        {
+                            "title": "Coverage Is Reported",
+                            "contract": "REV-04 / C-5",
+                            "body": (
+                                "emi_shielding has no check in kicad-tools, so it is listed in "
+                                "categories_not_checked and coverage_complete is false."
+                            ),
+                        },
+                    ],
+                    "canvas_state": {
+                        "ipc_mode": "reachable",
+                        "routed_can": False,
+                        "show_airwires": False,
+                        "highlight_outline": False,
+                        "dirty_badge": {"tone": "cyan", "label": "signoff: false"},
+                    },
+                },
+                {
+                    "step_num": 12,
                     "label": "placement_report",
                     "tool": "placement_report",
                     "spec_id": "PLC-01",
@@ -2013,13 +2124,13 @@ def generate_traces(model: dict[str, Any]) -> list[dict[str, Any]]:
                         "method": "tools/call",
                         "params": {"name": "placement_report", "arguments": {"scope": ["U4"]}},
                     },
-                    "response": t1_s11,
+                    "response": t1_s12,
                     "protocol_notes": [
                         {
                             "title": "Snapshot coverage",
                             "contract": "PLC-01 / C-5",
                             "body": "U4 has no conflicts listed. Coverage is incomplete.",
-                        }
+                        },
                     ],
                     "canvas_state": {
                         "ipc_mode": "reachable",

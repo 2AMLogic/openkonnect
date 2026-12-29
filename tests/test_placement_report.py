@@ -172,8 +172,7 @@ def commands():
 
 
 def scripted(editor, scope="board", responses=None):
-    if responses is None:
-        responses = commands()
+    responses = commands() | (responses or {})
 
     def run(argv, _timeout, _cwd):
         return responses[argv[1]]
@@ -212,7 +211,6 @@ def test_unknown_ref_fails_before_running_commands(editor):
     r = scripted(editor, ["R1", "MISSING"])
     assert not r["ok"] and r["error"]["code"] == "not_found"
     assert r["error"]["details"]["not_found"] == ["MISSING"]
-    assert "board_text" not in editor.calls
 
 
 @pytest.mark.parametrize(
@@ -278,3 +276,83 @@ def test_all_commands_failed(editor):
     }
     assert all("kct unavailable" in g["reason"] for g in r["not_run"])
     assert r["snapshot"]["sha256"] == sha(BOARD)
+
+
+RECT = BOARD[BOARD.index("\t(gr_rect") : BOARD.index("\t(segment")]
+
+
+def lines(*points):
+    return "".join(
+        f'\t(gr_line (start {a[0]} {a[1]}) (end {b[0]} {b[1]}) (layer "Edge.Cuts"))\n'
+        for a, b in zip(points, points[1:], strict=False)
+    )
+
+
+CORNERS = [(100, 50), (140, 50), (140, 75), (100, 75), (100, 50)]
+
+
+def clean_run():
+    """Every command succeeds with no problems, so only coverage can stop a pass."""
+    responses = commands()
+    score = json.loads(responses["optimize-placement"].stdout)
+    score["scores"]["current"]["feasible"] = True
+    detect = json.loads(responses["detect-mistakes"].stdout)
+    detect.update(findings=[], summary={"errors": 0, "warnings": 0, "info": 0, "waived": 0})
+    return {
+        "placement": result([]),
+        "optimize-placement": result(score),
+        "detect-mistakes": result(detect),
+    }
+
+
+@pytest.mark.parametrize(
+    "outline,covered",
+    [
+        (RECT, True),
+        (lines(*CORNERS), True),
+        (lines(*CORNERS[:4]), False),
+        (lines((100, 50), (140, 50), (100, 75), (100, 50)), False),
+        ('\t(gr_circle (center 120 60) (end 145 60) (layer "Edge.Cuts"))\n', False),
+        (RECT + '\t(gr_circle (center 120 60) (end 122 60) (layer "Edge.Cuts"))\n', False),
+    ],
+    ids=["rect", "four-lines", "open", "triangle", "circle", "cutout"],
+)
+def test_unverifiable_outline_cannot_pass(editor, outline, covered):
+    editor.text = BOARD.replace(RECT, outline)
+    r = scripted(editor, responses=clean_run())
+    assert r["ok"] is True
+    gaps = [gap["check"] for gap in r["not_run"]]
+    assert ("board containment" not in gaps) is covered
+    assert r["verdict"] == ("pass" if covered else "incomplete")
+
+
+DUPLICATE = BOARD.replace('"Reference" "R3"', '"Reference" "R1"')
+
+
+@pytest.mark.parametrize("scope", [["R1"], "selection"])
+def test_shared_ref_is_ambiguous(editor, scope):
+    editor.text = DUPLICATE
+    editor.selected = ["pad-R1-1"]
+    r = placement_report(make_session(editor), scope, kct="/fake/kct", runner=pytest.fail)
+    assert r["error"]["code"] == "ambiguous_reference"
+    assert r["error"]["details"]["ambiguous"] == ["R1"]
+
+
+def test_refs_are_resolved_on_the_captured_board(editor):
+    # The editor's footprint list still has R1; the captured text does not.
+    editor.text = BOARD.replace('"Reference" "R1"', '"Reference" "R9"')
+    r = placement_report(make_session(editor), ["R1"], kct="/fake/kct", runner=pytest.fail)
+    assert r["error"]["code"] == "not_found"
+
+
+def test_edit_during_selection_read_is_stale(editor, monkeypatch):
+    read = editor.selection
+
+    def rename_then_read(*args, **kwargs):
+        editor.text = BOARD.replace('"Reference" "R1"', '"Reference" "R9"')
+        return read(*args, **kwargs)
+
+    editor.selected = ["pad-R1-1"]
+    monkeypatch.setattr(editor, "selection", rename_then_read)
+    r = placement_report(make_session(editor), "selection", kct="/fake/kct", runner=pytest.fail)
+    assert r["error"]["code"] == "stale_input"

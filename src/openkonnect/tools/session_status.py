@@ -61,6 +61,7 @@ _BOARD_TOOLS = (
     "compare_with_disk",
     "placement_report",
     "quick_check",
+    "mistake_scan",
     "render_board",
     "design_rules",
 )
@@ -74,6 +75,7 @@ _FILE_TOOLS = (
     "compare_with_disk",
     "placement_report",
     "quick_check",
+    "mistake_scan",
     "render_board",
     "design_rules",
 )
@@ -84,6 +86,7 @@ _KCT_TOOLS = (
     "snapshot_board",
     "placement_report",
     "quick_check",
+    "mistake_scan",
     "render_board",
 )
 

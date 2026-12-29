@@ -14,6 +14,7 @@ from ..kct import Runner, default_runner, find_kct
 from ..session import Session
 from . import findings as F
 from .common import open_boards_or_fail, str_list
+from .placement_board import is_single_rectangle, parse_board, reference_counts
 from .snapshot_board import Snapshot, capture_board, temporary_snapshot
 
 COMMAND_TIMEOUT_S = 120.0
@@ -22,7 +23,8 @@ DESCRIPTION = (
     "of the open board, including unsaved changes. scope is 'board' (default), 'selection' "
     "(selected footprints, pad owners and selected nets), or a list of footprint refs. "
     "Problems and total follow the scope. The optimizer score always covers the whole board. "
-    "not_run explains coverage gaps, including a missing outline or schematic."
+    "not_run explains coverage gaps, including a missing schematic and an outline that is "
+    "missing or not a single rectangle. A ref shared by several footprints is rejected."
 )
 
 _BYPASS_RULE = "mistake.bypass_cap_distance"
@@ -41,16 +43,27 @@ def _capture(session: Session, scope: Any) -> dict[str, Any]:
         raise E.invalid_argument("scope must be 'board', 'selection' or a list of footprint refs.")
 
     board = open_boards_or_fail(session)[0]
+    capture = capture_board(session, board)
+    parsed = parse_board(capture.text)
     gaps = []
-    if kind == "refs" and refs:
-        data = session.call(lambda b: b.footprints(board))
-        missing = sorted(refs.difference(fp["ref"] for fp in data["footprints"]))
-        if missing:
-            raise E.not_found(
-                "Unknown footprint references: " + ", ".join(missing), not_found=missing
-            )
+    if not is_single_rectangle(parsed):
+        gaps.append(
+            {
+                "check": "board containment",
+                "reason": "kicad-tools checks footprints against the outline's bounding box, "
+                "which is exact only for a single rectangle of Edge.Cuts. This outline is "
+                "missing, open or another shape, so off-board and edge-clearance problems "
+                "may be missed.",
+            }
+        )
     if kind == "selection":
         data = session.call(lambda b: b.selection(board))
+        # The selection is a second read. It must describe the board that was captured.
+        if session.call(lambda b: b.board_text(board)) != capture.text:
+            raise OpenKonnectError(
+                ErrorCode.STALE_INPUT,
+                "The board changed while the selection was being read. Run the report again.",
+            )
         for item in data["items"]:
             if item["kind"] in ("footprint", "pad") and item.get("ref"):
                 refs.add(item["ref"])
@@ -60,10 +73,28 @@ def _capture(session: Session, scope: Any) -> dict[str, Any]:
             gaps.append(
                 {"check": "scope", "reason": "Some selected items could not be identified."}
             )
-    if kind != "board" and not refs and not nets:
-        gaps.append({"check": "scope", "reason": "The scope contains no footprint refs or nets."})
+    if kind != "board":
+        counts = reference_counts(parsed)
+        missing = sorted(ref for ref in refs if not counts[ref])
+        if missing:
+            raise E.not_found(
+                "Unknown footprint references: " + ", ".join(missing), not_found=missing
+            )
+        # kicad-tools names problems by ref only, so a shared ref cannot be attributed.
+        shared = sorted(ref for ref in refs if counts[ref] > 1)
+        if shared:
+            raise E.ambiguous_reference(
+                "More than one footprint has these references: "
+                + ", ".join(shared)
+                + ". Give each footprint a unique reference, or use scope 'board'.",
+                ambiguous=shared,
+            )
+        if not refs and not nets:
+            gaps.append(
+                {"check": "scope", "reason": "The scope contains no footprint refs or nets."}
+            )
     return {
-        "capture": capture_board(session, board),
+        "capture": capture,
         "scope": {"kind": kind, "refs": sorted(refs), "nets": sorted(nets)},
         "not_run": gaps,
     }
