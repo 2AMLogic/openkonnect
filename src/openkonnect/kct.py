@@ -196,25 +196,39 @@ REQUIRES_OUTPUT: frozenset[str] = frozenset({"route", "route-auto"})
 #: command instead.
 _UNTIMED = "--timeout 0"
 _TIMEOUT_LONG = "--timeout"
+#: The shortest abbreviation of ``--timeout`` that ``route``'s parser accepts:
+#: ``--ti`` also abbreviates ``--tighten-diffpair-gap``.
+_TIMEOUT_SHORTEST = "--tim"
 
 
 def _check_route_untimed(argv: list[str]) -> None:
     """Require ``--timeout 0`` on ``route``, before the editor is saved for it.
 
-    As in argparse, the last ``--timeout`` (or abbreviation of it) wins.
+    As in argparse, the last ``--timeout`` (or abbreviation of it) wins, but
+    every occurrence must parse: an ambiguous abbreviation or a value that is
+    not a number makes kct exit before it routes.
     """
-    value: str | None = None
+    value: float | None = None
     for i, arg in enumerate(argv):
         if arg == "--":
             break
         opt, eq, inline = arg.partition("=")
-        if _abbreviates(opt, _TIMEOUT_LONG):
-            value = inline if eq else (argv[i + 1] if i + 1 < len(argv) else None)
-    try:
-        untimed = value is not None and float(value) == 0
-    except ValueError:
-        untimed = False
-    if not untimed:
+        if not _abbreviates(opt, _TIMEOUT_LONG):
+            continue
+        if len(opt) < len(_TIMEOUT_SHORTEST):
+            raise E.invalid_argument(
+                f"{opt} is ambiguous on kct route (it also abbreviates other flags). "
+                f"Write {_UNTIMED}.",
+                got=arg,
+            )
+        text = inline if eq else (argv[i + 1] if i + 1 < len(argv) else "")
+        try:
+            value = float(text)
+        except ValueError:
+            raise E.invalid_argument(
+                f"{opt} needs a number, and kct route needs {_UNTIMED}.", got=text
+            ) from None
+    if value != 0:
         raise E.invalid_argument(
             f"kct route needs {_UNTIMED}: without it, kct applies a time budget and refuses "
             f"to write a timed route onto the board it read, so -o {BOARD_TOKEN} fails and "

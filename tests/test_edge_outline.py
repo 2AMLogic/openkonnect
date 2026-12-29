@@ -929,3 +929,82 @@ def test_board_outline_over_the_fixture_board_reports_the_geometric_rectangle():
     ]
     assert r["frame_offset"]["x_mm"] == 100.0 and r["frame_offset"]["y_mm"] == 50.0
     assert r["extents"]["width_mm"] == 40.0 and r["extents"]["height_mm"] == 25.0
+
+
+# -- footprint and board graphics kct and KiCad treat specially ---------------
+
+
+def rounded(x0: float, y0: float, x1: float, y1: float, radius: float) -> BoardRectangle:
+    r = rect(x0, y0, x1, y1)
+    r._graphic_proto.rectangle.corner_radius.value_nm = round(radius * MM)
+    return r
+
+
+@pytest.mark.parametrize("in_footprint", [False, True])
+def test_a_rounded_rectangle_is_sampled_along_its_rounded_corners(in_footprint):
+    shape = rounded(10, 20, 13, 23, 0.7)
+    board = Board(footprints=[footprint("f", shape)]) if in_footprint else Board(shape)
+    (points,) = loops_mm(board)
+    assert not {(10, 20), (13, 20), (13, 23), (10, 23)} & set(points)
+    assert {(10, 20.7), (10.7, 20), (12.3, 20), (13, 20.7), (13, 22.3), (10.7, 23)} <= set(points)
+    for x, y in points:  # within 0.7 mm of the inner rectangle: on the boundary
+        dx = x - min(max(x, 10.7), 12.3)
+        dy = y - min(max(y, 20.7), 22.3)
+        assert math.hypot(dx, dy) == pytest.approx(0.7, abs=1e-5)
+    assert outline_data(board)["outline_nm"] == box(10, 20, 13, 23)
+
+
+def test_an_oversized_corner_radius_is_clamped_without_repeated_points():
+    (points,) = loops_mm(Board(rounded(0, 0, 4, 2, 5)))
+    assert len(points) == len(set(points))
+    assert {(0, 1), (4, 1), (1, 0), (3, 2)} <= set(points)
+
+
+def _kct_origin(tmp_path: Path, control: list[tuple[float, float]]) -> tuple[float, float]:
+    """``kct``'s board origin for fp_edge.kicad_pcb with R1's line replaced by a cubic."""
+    from kicad_tools.schema.pcb import PCB
+
+    text = FP_EDGE_BOARD.read_text()
+    start = text.index("(fp_line", text.index('(footprint "openkonnect:R_Fixture"'))
+    depth, end = 0, start
+    while True:
+        depth += {"(": 1, ")": -1}.get(text[end], 0)
+        end += 1
+        if depth == 0:
+            break
+    pts = " ".join(f"(xy {x} {y})" for x, y in control)
+    curve = f'(fp_curve (pts {pts}) (stroke (width 0.1) (type solid)) (layer "Edge.Cuts"))'
+    path = tmp_path / "curve.kicad_pcb"
+    path.write_text(text[:start] + curve + text[end:])
+    return PCB.load(path).board_origin
+
+
+@pytest.mark.parametrize(
+    ("control", "expected"),
+    [
+        # Closed along one line: no area, so neither side counts it.
+        ([(-15, -15), (-14, -15), (-13, -15), (-15, -15)], (100, 50)),
+        ([(-15, -15), (-15, -15), (-15, -15), (-15, -15)], (100, 50)),
+        # A closed loop with area, and an open straight curve, both count.
+        ([(-15, -15), (-12, -15), (-15, -12), (-15, -15)], (95, 45)),
+        ([(-15, -15), (-14, -15), (-13, -15), (-12, -15)], (95, 45)),
+    ],
+)
+def test_footprint_curve_gives_the_same_origin_as_kct(tmp_path, control, expected):
+    # R1 is at (110, 60), unrotated: KiCad reports its curve shifted by that.
+    curve = bezier(*[(x + 110, y + 60) for x, y in control])
+    board = Board(rect(100, 50, 130, 70), footprints=[footprint("f", curve)])
+    _, got = _edge_outline(board)
+    assert got is not None
+    ours = (got["x0_nm"] / MM, got["y0_nm"] / MM)
+    assert ours == pytest.approx(_kct_origin(tmp_path, control), abs=1e-3)
+    assert ours == pytest.approx(expected, abs=1e-3)
+
+
+def test_a_closed_collinear_curve_is_not_a_loop_of_the_outline():
+    flat = bezier((1, 1), (2, 1), (3, 1), (1, 1))
+    data = outline_data(Board(rect(100, 50, 130, 70), flat))
+    assert data["shape_count"] == 2
+    assert len(data["loops"]) == 1
+    assert data["open_chains"] == []
+    assert data["outline_nm"] == box(100, 50, 130, 70)

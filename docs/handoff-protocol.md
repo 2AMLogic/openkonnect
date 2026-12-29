@@ -471,7 +471,9 @@ The other allow-listed commands write the board in place when `-o` is absent,
 so for them `-o {board}` is optional.
 
 `route` must also be given `--timeout 0`, or the command gives
-`invalid_argument` before KiCad is contacted (#264). kicad-tools 0.39.0 gives
+`invalid_argument` before KiCad is contacted (#264). An abbreviation must be at
+least `--tim` (`--ti` also abbreviates `--tighten-diffpair-gap`), and every
+occurrence must have a numeric value, the last one zero. kicad-tools 0.39.0 gives
 `kct route` a 90 s budget when `--timeout` is absent, and a timed route refuses
 to write the board it read: `-o {board}` exits 1 with `Timed routing requires a
 separate output path`, and nothing is routed (observed 2026-12-29, both with no

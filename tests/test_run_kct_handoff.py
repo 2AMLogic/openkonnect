@@ -217,6 +217,14 @@ def test_output_to_the_board_runs_the_handoff(tmp_path):
         # The last one wins, abbreviated or not.
         ["--timeout", "0", "--timeout", "90"],
         ["--timeout", "0", "--timeo=90"],
+        # Ambiguous with --tighten-diffpair-gap: kct exits 2.
+        ["--ti", "0"],
+        ["--t=0"],
+        ["--timeout", "0", "--ti", "0"],
+        # Every occurrence must parse, not only the last.
+        ["--timeout", "two", "--timeout", "0"],
+        ["--timeout=", "--timeout", "0"],
+        ["--timeout", "--timeout", "0"],
         # Other budgets are not the invocation timeout.
         ["--search-timeout", "0"],
         ["--per-net-timeout", "0"],

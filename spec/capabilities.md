@@ -119,7 +119,8 @@ Every coordinate output names its frame:
 - `file`: absolute KiCad page coordinates, as stored in the `.kicad_pcb`, with
   Y pointing down;
 - `board`: relative to the top-left corner of the Edge.Cuts graphics'
-  geometry, stroke width excluded. Both board-level and footprint-owned
+  geometry, stroke width excluded. A closed cubic along one straight line
+  encloses no area and does not count, as in `kct`. Both board-level and footprint-owned
   Edge.Cuts graphics count, matching `kct` (kicad-tools `board_outline_bounds`,
   0.39.0), so the outline size in `board_summary` includes them too. Up to
   kicad-tools 0.29.0 `kct` ignored footprint-owned graphics and so did
@@ -1094,7 +1095,8 @@ state, including unsaved changes. Every edit follows C-6.
   by endpoint, joining ends within 0.01 mm (the tolerance `kct` uses), in an
   order derived from geometry so the loops do not depend on the order KiCad
   lists the shapes. Arcs and circles are sampled every 5 degrees and beziers
-  into 24 segments, so a loop containing a curve is an approximation; the step
+  into 24 segments, rounded rectangle corners are sampled like arcs, and a closed
+  cubic along one straight line is left out of the loops, so a loop containing a curve is an approximation; the step
   is stated in `outline.basis`. Zero-length shapes and a shape drawn twice are
   dropped rather than breaking or doubling a loop. The shapes are the
   board-level Edge.Cuts graphics and those owned by footprints (C-1). No
@@ -1353,9 +1355,11 @@ Bulk routing is computed in kicad-tools and pushed live. Small copper edits are
 made live.
 
 ### RTE-01 `unrouted_report`
-- **Class:** file-level · **kicad-tools:** already in kicad-tools (`kct
-  net-status`) · **KiCad:** n/a · **From:** ROADMAP
-  Phase 3
+- **Class:** file-level · **kicad-tools:** partial: `kct net-status` gives
+  each net's islands and open connections; upstream gap (G8) for the estimated
+  length still to route, which 0.39.0's `net-status` output does not have (the
+  `get_unrouted_nets` MCP tool that computed it is gone) · **KiCad:** n/a ·
+  **From:** ROADMAP Phase 3
 - **Purpose:** list the nets that are not fully connected, with the number of
   islands and the estimated length still to route.
 - **Inputs:** an optional list of nets, or the selection.
@@ -1554,8 +1558,10 @@ made live.
 
 ### REV-06 `explain_finding`
 - **Class:** file-level · **kicad-tools:** already in kicad-tools (`kct
-  explain`, `kct erc explain`) for the rule and why it matters; upstream gap
-  (G7) for design intent recorded against the items · **KiCad:** n/a ·
+  explain`, `kct erc explain`) for the rule and why it matters;
+  `kicad_tools.spec.load_spec` for the project's recorded intent summary,
+  constraints and decision rationale (its `.kct` file); upstream gap (G7) for
+  looking up the intent recorded for given items · **KiCad:** n/a ·
   **From:** ROADMAP Phase 4
 - **Purpose:** explain a finding in context: the rule behind it, why it
   matters, and any design intent recorded for the items involved.
@@ -1695,7 +1701,8 @@ stay stable; it is not to be filed.
 | G3 | A semantic diff between two board files. **Resolved upstream:** `kct pcb diff` (kicad-tools 0.24.0, kicad-tools #6417) | SES-12 |
 | G4 | Plot, 3D and alternative fabrication exports. **Resolved upstream:** `kct export-formats` (kicad-tools 0.25.0, kicad-tools #8017) | MFG-03 |
 | G6 | Measure the clearance between two given items. Open since kicad-tools dropped its MCP server (found on 0.39.0, [P-T13]); not yet filed | REV-05, SES-09 |
-| G7 | Read the design intent recorded for given items. Open for the same reason; not yet filed | REV-06 |
+| G7 | Look up the design intent recorded for given items (the project-level intent is readable with `kicad_tools.spec.load_spec`). Open for the same reason; not yet filed | REV-06 |
+| G8 | Estimate the length still to route on an unconnected net. Open for the same reason; not yet filed | RTE-01 |
 
 An earlier draft listed a fifth gap, a Freerouting runner. That request was
 already filed as rjwalters/kicad-tools#7991, and it was closed as not planned on
@@ -1778,7 +1785,7 @@ copied.
 | P-T10 | kicad-tools `kct pcb diff --help` and package metadata, kicad-tools 0.24.0, plus kicad-tools #6417 (accessed 2026-10-28) | https://github.com/rjwalters/kicad-tools/issues/6417 | G3 resolved upstream; SES-12 kicad-tools column |
 | P-T11 | kicad-tools #8015 (G1), #8016 (G2) and #8017 (G4), closed as completed on 2026-10-27, with their closing PRs #8022, #8020 and #8018 and release-tag containment in kicad-tools 0.25.0 (accessed 2026-11-14) | https://github.com/rjwalters/kicad-tools/issues/8015 | G1, G2 and G4 resolved upstream |
 | P-T12 | kicad-tools 0.29.0 `kct route` / `kct route-auto` live CLI runs on fresh copies of this repo's `tests/fixtures/selection.kicad_pcb` (2026-11-20; no output argument, `-o` on the board, and explicit `--auto-layers`; recorded in openkonnect #113) | https://github.com/2AMLogic/openkonnect/issues/113 | SES-06 routing write-target and sidecar claims for 0.29.0 |
-| P-T13 | kicad-tools 0.39.0 from PyPI: the installed package's contents and entry points, `kct <command> --help`, and live CLI runs on this repo's fixtures and scratch copies of them (2026-12-29; recorded in openkonnect #264) | https://pypi.org/project/kicad-tools/0.39.0/ | Current kicad-tools citations; SES-06 routing claims for 0.39.0; G6 and G7 |
+| P-T13 | kicad-tools 0.39.0 from PyPI: the installed package's contents and entry points, `kct <command> --help`, and live CLI runs on this repo's fixtures and scratch copies of them (2026-12-29; recorded in openkonnect #264) | https://pypi.org/project/kicad-tools/0.39.0/ | Current kicad-tools citations; SES-06 routing claims for 0.39.0; G6, G7 and G8 |
 
 **Unreachable or not used.**
 - `https://docs.kicad.org/kicad-python/` (2026-10-27) returned a page with no
