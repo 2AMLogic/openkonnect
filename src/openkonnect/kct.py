@@ -4,7 +4,8 @@ The ``kct`` subprocess layer shared by the tools that run it:
 ``run_kct_handoff`` (SES-06), which runs one allow-listed write command
 through the handoff protocol, ``snapshot_board`` (SES-11), which checks that
 ``kct`` loads its snapshot, ``compare_with_disk`` (SES-12), which runs
-``kct pcb diff``, and ``session_status`` (SES-01), which reports whether
+``kct pcb diff``, ``render_board`` (LAY-18), which runs ``kct screenshot`` and
+``kct board-view``, and ``session_status`` (SES-01), which reports whether
 ``kct`` is installed.
 
 * :data:`KCT_ALLOW_LIST`, the board-writing commands the handoff may run, and
@@ -28,7 +29,7 @@ import shutil
 import signal
 import subprocess
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -77,8 +78,17 @@ def _kill_tree(proc: subprocess.Popen) -> None:
     proc.kill()
 
 
-def default_runner(argv: list[str], timeout_s: float, cwd: str | None) -> CommandResult:
-    """Run ``argv`` without a shell; on timeout, kill it and its children."""
+def default_runner(
+    argv: list[str],
+    timeout_s: float,
+    cwd: str | None,
+    *,
+    env: Mapping[str, str] | None = None,
+) -> CommandResult:
+    """Run ``argv`` without a shell; on timeout, kill it and its children.
+
+    ``env`` is added to this process's environment, not a replacement for it.
+    """
     proc = subprocess.Popen(
         argv,
         stdin=subprocess.DEVNULL,
@@ -86,6 +96,7 @@ def default_runner(argv: list[str], timeout_s: float, cwd: str | None) -> Comman
         stderr=subprocess.PIPE,
         text=True,
         cwd=cwd,
+        env=None if env is None else {**os.environ, **env},
         start_new_session=os.name != "nt",
     )
     try:

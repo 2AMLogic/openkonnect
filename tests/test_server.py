@@ -39,6 +39,7 @@ def test_tool_list():
         "list_instances",
         "list_nets",
         "list_zones",
+        "render_board",
         "run_kct_handoff",
         "save_before_external_write",
         "select_instance",
@@ -62,6 +63,7 @@ def test_tool_list():
         "list_instances",
         "list_nets",
         "list_zones",
+        "render_board",
         "view_state",
     ):
         assert by_name[name].annotations.readOnlyHint is True

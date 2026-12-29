@@ -292,8 +292,11 @@ def parse_layer(layer: Any) -> str | None:
 FRAMES = ("file", "board")
 
 
-def parse_box(box: Any) -> dict[str, Any] | None:
-    """Validate the ``box`` filter; returns mm corners, ordered, and the frame."""
+def parse_box(box: Any, name: str = "box") -> dict[str, Any] | None:
+    """Validate the ``box`` filter; returns mm corners, ordered, and the frame.
+
+    ``name`` is the argument the errors name.
+    """
     from .. import errors as E
 
     if box is None:
@@ -301,19 +304,19 @@ def parse_box(box: Any) -> dict[str, Any] | None:
     keys = ("x0_mm", "y0_mm", "x1_mm", "y1_mm")
     if not isinstance(box, dict):
         raise E.invalid_argument(
-            "box must be an object with x0_mm, y0_mm, x1_mm, y1_mm and frame.", keys=list(keys)
+            f"{name} must be an object with x0_mm, y0_mm, x1_mm, y1_mm and frame.", keys=list(keys)
         )
     frame = box.get("frame")
     if frame not in FRAMES:
         raise E.invalid_argument(
-            "box.frame is required: 'file' or 'board' (spec C-1 has no default frame).",
+            f"{name}.frame is required: 'file' or 'board' (spec C-1 has no default frame).",
             allowed=list(FRAMES),
         )
     vals: list[float] = []
     for k in keys:
         v = box.get(k)
         if isinstance(v, bool) or not isinstance(v, (int, float)):
-            raise E.invalid_argument(f"box.{k} must be a number (mm).", keys=list(keys))
+            raise E.invalid_argument(f"{name}.{k} must be a number (mm).", keys=list(keys))
         vals.append(float(v))
     x0, y0, x1, y1 = vals
     return {
@@ -325,13 +328,15 @@ def parse_box(box: Any) -> dict[str, Any] | None:
     }
 
 
-def require_box_frame(box: dict[str, Any] | None, outline_nm: dict[str, int] | None) -> None:
+def require_box_frame(
+    box: dict[str, Any] | None, outline_nm: dict[str, int] | None, name: str = "box"
+) -> None:
     """Refuse a ``board``-frame ``box`` filter when the board has no outline (C-1)."""
     from .. import errors as E
 
     if box is not None and box["frame"] == "board" and outline_nm is None:
         raise E.invalid_argument(
-            "box.frame 'board' needs board-level Edge.Cuts shapes, and this board has none. "
+            f"{name}.frame 'board' needs board-level Edge.Cuts shapes, and this board has none. "
             "Use frame 'file'.",
             frame_offset=frame_offset(None),
         )

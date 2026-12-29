@@ -159,6 +159,7 @@ not yet emitted.
 | `save_failed` | KiCad could not save the document, or reported success but the file on disk is unchanged ([SES-04](#ses-04-save_before_external_write)) |
 | `reload_failed` | KiCad rejected the file on reload (for example it does not parse), so the board was not reloaded; `details.editor_state` says whether the editor still holds its previous state ([SES-05](#ses-05-sync_from_disk)) |
 | `kicad_tools_failed` | A delegated kicad-tools command failed, could not be started, or is absent |
+| `kicad_cli_missing` | A delegated command needs `kicad-cli`, which is absent or does not run |
 | `internal_error` | An unexpected failure inside openkonnect, or a KiCad reply it cannot map to another code; returned as data, never as a raw exception |
 
 A board that has never been saved is reported as `no_document` rather than
@@ -173,7 +174,7 @@ Reserved, not yet emitted:
 | Code | Meaning |
 |------|---------|
 | `locked_item` | The item is locked and the caller did not allow editing locked items |
-| `kicad_cli_missing`, `kicad_cli_failed` | `kicad-cli` failed or is absent |
+| `kicad_cli_failed` | `kicad-cli` ran and failed |
 
 **C-4 Bounded time.** Every call finishes within a timeout the caller can see.
 No tool waits forever on KiCad. Retries on `kicad_busy` are bounded, and the
@@ -1239,6 +1240,18 @@ state, including unsaved changes. Every edit follows C-6.
   labelled with the snapshot ID.
 - **Failure modes:** `kicad_cli_missing`, `kicad_tools_failed`.
 - **Sources:** P-D2, P-T7.
+- **Status:** built.
+- **As built** (kicad-tools 0.29.0): the format is `png` only, returned inline;
+  no file is kept. There are two renderers and they do not combine. `layers`
+  (canonical names of enabled layers), or nothing, plots layers and needs
+  `kicad-cli`; the default is both copper layers, both silkscreens, both masks
+  and the outline. `area` (`x0_mm`, `y0_mm`, `x1_mm`, `y1_mm` and `frame`
+  `file` or `board`, at least 0.5 mm a side) and/or `highlight_nets` (exactly
+  one net) draw every copper layer with pads, outline and reference
+  designators, so `layers` cannot be given with them; without `area` the whole
+  board is drawn. A combination or value that cannot be honoured, an unknown
+  layer or net included, is `invalid_argument`. All of a call's rendering is
+  bounded at 90 s, after which it is `timeout`.
 
 ---
 

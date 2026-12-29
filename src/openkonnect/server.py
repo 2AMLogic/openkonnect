@@ -11,19 +11,20 @@ Selection and findings (#5): ``get_selection`` (SES-08, read-only) and
 ``board_outline`` (LAY-08) and ``view_state`` (SES-16, read half), read-only.
 ``design_rules`` (LAY-09), read-only, from the saved project files.
 ``snapshot_board`` (SES-11) writes new files only: the editor and the saved
-board are untouched. ``compare_with_disk`` (SES-12) is read-only: it removes
-the temporary files it compares.
+board are untouched. ``compare_with_disk`` (SES-12) and ``render_board``
+(LAY-18) are read-only: they remove the temporary files they use.
 """
 
 from __future__ import annotations
 
+import base64
 import json
 from collections.abc import Callable
 from typing import Annotated, Any, Literal
 
 import anyio
 from mcp.server.fastmcp import FastMCP
-from mcp.types import CallToolResult, TextContent, ToolAnnotations
+from mcp.types import CallToolResult, ImageContent, TextContent, ToolAnnotations
 from pydantic import WithJsonSchema
 
 from . import __version__
@@ -40,6 +41,7 @@ from .tools import list_footprints as list_footprints_mod
 from .tools import list_instances as list_instances_mod
 from .tools import list_nets as list_nets_mod
 from .tools import list_zones as list_zones_mod
+from .tools import render_board as render_mod
 from .tools import run_kct_handoff as handoff_mod
 from .tools import save_before_external_write as save_mod
 from .tools import select_instance as select_instance_mod
@@ -81,6 +83,39 @@ _DiffKinds = Annotated[
             ]
         }
     ),
+]
+
+
+#: ``render_board``'s arguments. As for ``_DiffKinds``, the schema says what is
+#: accepted and any value is let through, to be refused as ``invalid_argument``.
+_RenderNames = Annotated[
+    Any,
+    WithJsonSchema({"anyOf": [{"type": "array", "items": {"type": "string"}}, {"type": "null"}]}),
+]
+_RenderArea = Annotated[
+    Any,
+    WithJsonSchema(
+        {
+            "anyOf": [
+                {
+                    "type": "object",
+                    "properties": {
+                        "x0_mm": {"type": "number"},
+                        "y0_mm": {"type": "number"},
+                        "x1_mm": {"type": "number"},
+                        "y1_mm": {"type": "number"},
+                        "frame": {"type": "string", "enum": ["file", "board"]},
+                    },
+                    "required": ["x0_mm", "y0_mm", "x1_mm", "y1_mm", "frame"],
+                    "additionalProperties": False,
+                },
+                {"type": "null"},
+            ]
+        }
+    ),
+]
+_RenderFormat = Annotated[
+    Any, WithJsonSchema({"type": "string", "enum": list(render_mod.FORMATS), "default": "png"})
 ]
 
 
@@ -255,6 +290,25 @@ def build_server(session: Session | None = None) -> FastMCP:
             abandon_on_cancel=True,
         )
         return _to_result(payload)
+
+    @tool(render_mod.DESCRIPTION, _READ_ONLY)
+    async def render_board(
+        layers: _RenderNames = None,
+        highlight_nets: _RenderNames = None,
+        area: _RenderArea = None,
+        format: _RenderFormat = "png",
+    ) -> CallToolResult:
+        # Not wrapped in run_tool: the capture is bounded by it inside, and the
+        # renderer by its own timeout with the session lock free.
+        payload, png = await anyio.to_thread.run_sync(
+            lambda: render_mod.render_board(session, layers, highlight_nets, area, format),
+            abandon_on_cancel=True,
+        )
+        result = _to_result(payload)
+        if png is not None:
+            data = base64.b64encode(png).decode("ascii")
+            result.content.append(ImageContent(type="image", data=data, mimeType="image/png"))
+        return result
 
     @tool(handoff_mod.DESCRIPTION, _RELOADS)
     async def run_kct_handoff(

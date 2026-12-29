@@ -35,6 +35,7 @@ class ErrorCode(str, Enum):
     SAVE_FAILED = "save_failed"
     RELOAD_FAILED = "reload_failed"
     KICAD_TOOLS_FAILED = "kicad_tools_failed"
+    KICAD_CLI_MISSING = "kicad_cli_missing"
     UNSUPPORTED_ON_THIS_KICAD = "unsupported_on_this_kicad"
     INVALID_ARGUMENT = "invalid_argument"
     INTERNAL = "internal_error"
@@ -56,6 +57,7 @@ _RETRYABLE = {
     ErrorCode.SAVE_FAILED: False,
     ErrorCode.RELOAD_FAILED: False,
     ErrorCode.KICAD_TOOLS_FAILED: False,
+    ErrorCode.KICAD_CLI_MISSING: False,
     ErrorCode.UNSUPPORTED_ON_THIS_KICAD: False,
     ErrorCode.INVALID_ARGUMENT: False,
     ErrorCode.INTERNAL: False,
