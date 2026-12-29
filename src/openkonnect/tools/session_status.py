@@ -59,6 +59,7 @@ _BOARD_TOOLS = (
     "run_kct_handoff",
     "snapshot_board",
     "compare_with_disk",
+    "placement_report",
     "quick_check",
     "mistake_scan",
     "fab_cost_estimate",
@@ -73,6 +74,7 @@ _FILE_TOOLS = (
     "run_kct_handoff",
     "snapshot_board",
     "compare_with_disk",
+    "placement_report",
     "quick_check",
     "mistake_scan",
     "fab_cost_estimate",
@@ -84,6 +86,7 @@ _FILE_TOOLS = (
 _KCT_TOOLS = (
     "run_kct_handoff",
     "snapshot_board",
+    "placement_report",
     "quick_check",
     "mistake_scan",
     "fab_cost_estimate",

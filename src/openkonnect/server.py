@@ -13,9 +13,9 @@ Selection and findings (#5): ``get_selection`` (SES-08, read-only) and
 ``snapshot_board`` (SES-11) writes new files only: the editor and the saved
 board are untouched. ``compare_with_disk`` (SES-12) and ``render_board``
 (LAY-18) are read-only: they remove the temporary files they use, as do
-``quick_check`` (REV-01), design-rule findings for the open board, and
-``mistake_scan`` (REV-04), its common design mistakes, and ``fab_cost_estimate``
-(MFG-04, partly built), a cost estimate.
+``quick_check`` (REV-01), ``placement_report`` (PLC-01), design-rule findings
+for the open board, ``mistake_scan`` (REV-04), its common design mistakes, and
+``fab_cost_estimate`` (MFG-04, partly built), a cost estimate.
 """
 
 from __future__ import annotations
@@ -46,6 +46,7 @@ from .tools import list_instances as list_instances_mod
 from .tools import list_nets as list_nets_mod
 from .tools import list_zones as list_zones_mod
 from .tools import mistake_scan as mistake_scan_mod
+from .tools import placement_report as placement_mod
 from .tools import quick_check as quick_check_mod
 from .tools import render_board as render_mod
 from .tools import run_kct_handoff as handoff_mod
@@ -124,6 +125,19 @@ _RenderArea = Annotated[
 ]
 _RenderFormat = Annotated[
     Any, WithJsonSchema({"type": "string", "enum": list(render_mod.FORMATS), "default": "png"})
+]
+
+
+_PlacementScope = Annotated[
+    Any,
+    WithJsonSchema(
+        {
+            "anyOf": [
+                {"type": "string", "enum": ["board", "selection"]},
+                {"type": "array", "items": {"type": "string"}},
+            ]
+        }
+    ),
 ]
 
 
@@ -346,6 +360,15 @@ def build_server(session: Session | None = None) -> FastMCP:
         payload = await anyio.to_thread.run_sync(
             lambda: compare_mod.compare_with_disk(session, kinds),
             abandon_on_cancel=True,
+        )
+        return _to_result(payload)
+
+    @tool(placement_mod.DESCRIPTION, _READ_ONLY)
+    async def placement_report(
+        scope: _PlacementScope = "board",
+    ) -> CallToolResult:
+        payload = await anyio.to_thread.run_sync(
+            lambda: placement_mod.placement_report(session, scope), abandon_on_cancel=True
         )
         return _to_result(payload)
 
