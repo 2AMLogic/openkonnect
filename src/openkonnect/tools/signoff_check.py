@@ -20,6 +20,7 @@ started does not: it is ``incomplete``.
 
 from __future__ import annotations
 
+import functools
 import json
 import os
 import tempfile
@@ -398,10 +399,15 @@ def signoff_check(
             return done({}, saved["error"])
         board_path, sha256 = saved["path"], saved["sha256"]
 
-        run = runner or default_runner
         failure: dict[str, Any] | None = None
         with tempfile.TemporaryDirectory(prefix="openkonnect-signoff-") as tmp:
-            project = ProjectCopy(board_path, sha256, tmp)
+            copy, scratch = os.path.join(tmp, "copy"), os.path.join(tmp, "scratch")
+            os.mkdir(copy)
+            os.mkdir(scratch)
+            # kct leaves its ERC report in the temp directory: keep it in ours.
+            env = {name: scratch for name in ("TMPDIR", "TEMP", "TMP")}
+            run = runner or functools.partial(default_runner, env=env)
+            project = ProjectCopy(board_path, sha256, copy)
             try:
                 kct_block = _run_kct(project, sha256, profile, run, kct)
             except OpenKonnectError as err:

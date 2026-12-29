@@ -1544,7 +1544,11 @@ made live.
   cannot verify the schematic's saved state. Both engines run on a temporary
   copy of the project whose board has the reported hash. The copy holds
   the design files of the board's directory, the parent's `manufacturing/` and
-  `output/`, and the parent's design files when `project.kct` is there.
+  `output/`, the parent's design files when `project.kct` is there, and the
+  board's project-local 3D models. A model that resolves differently on the
+  copy is listed as not copied. Artifact paths in the copied `project.kct` that
+  point into the project are rewritten to name the copy, and the board must
+  match the declaration as it did before.
   Schematic selection happens in the source project. A matching
   `project.kct`'s `project.artifacts.schematic` takes precedence over
   discovery. Relative and absolute declarations inside the copied layout are
@@ -1562,7 +1566,8 @@ made live.
   `--save-board` and `kct check --refill-zones` are never passed, and `kct
   readiness`, which refills, saves and exports, is not used. `kicad-cli pcb drc`
   and the `kicad-cli sch erc` inside `kct check` create or rewrite
-  `<stem>.kicad_prl`, in the copy only. A board whose hash changes during the check
+  `<stem>.kicad_prl`, in the copy only. The engines get a temporary directory
+  per call, removed with the copy. A board whose hash changes during the check
   is `stale_input`, with no verdict. `engines.kct` and `engines.kicad_cli` each
   say `ran`, `counts` and `findings` (at most 100, errors first, counts over
   all); `kicad-cli`'s counts include `unconnected_items`. A failed `kct`

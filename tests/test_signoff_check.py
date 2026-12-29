@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
+import tempfile
 from pathlib import Path
 
 import anyio
@@ -16,7 +18,7 @@ import pytest
 from mcp.shared.memory import create_connected_server_and_client_session
 
 from openkonnect.board_state import file_state
-from openkonnect.kct import CommandResult, default_runner
+from openkonnect.kct import CommandResult, default_runner, find_kct
 from openkonnect.server import build_server
 from openkonnect.tools import project_copy
 from openkonnect.tools import signoff_check as S
@@ -931,3 +933,123 @@ def test_refusal_through_mcp(project):
     assert result.isError
     assert result.structuredContent["error"]["code"] in ("document_dirty", "dirty_state_unknown")
     assert "engines" not in result.structuredContent
+
+
+@pytest.mark.parametrize("spelling", ["absolute", "relative", "out_and_back"])
+def test_installed_kct_still_matches_the_board_to_its_declaration(tmp_path, spelling):
+    """A parent ``project.kct`` keeps describing the copied board."""
+    d = tmp_path / "proj" / "pcb"
+    d.mkdir(parents=True)
+    ref = board_on_disk(d, Path(FIXTURE_BOARD).read_text())
+    named = {
+        "absolute": ref.path,
+        "relative": "pcb/demo.kicad_pcb",
+        "out_and_back": "../proj/pcb/demo.kicad_pcb",
+    }[spelling]
+    declaration = d.parent / "project.kct"
+    declaration.write_text(
+        "kct_version: '1.0'\n"
+        f"project:\n  name: demo\n  artifacts:\n    pcb: '{named}'\n"
+        "requirements:\n  manufacturing:\n    layers:\n      preferred: 4\n"
+    )
+    before = declaration.read_bytes()
+    r = check(ref, real_kct, kct=None)
+
+    assert r["verdict"] == "fail", r
+    rules = [f["rule_id"] for f in r["engines"]["kct"]["findings"]]
+    assert "spec_conformance_layers" in rules, r
+    assert declaration.read_bytes() == before
+
+
+def with_model(text: str, ref: str) -> str:
+    """``text`` with its first footprint naming the 3D model ``ref``."""
+    start = text.index("(footprint ")
+    at = text.index("(layer ", start)
+    return f'{text[:at]}(model "{ref}")\n\t\t{text[at:]}'
+
+
+@pytest.mark.parametrize(
+    ("ref", "where"),
+    [
+        ("${KIPRJMOD}/models/r.wrl", "pcb/models/r.wrl"),
+        ("models/r.step", "pcb/models/r.step"),
+        ("${KIPRJMOD}/../models/r.wrl", "models/r.wrl"),
+    ],
+)
+def test_local_models_are_staged(tmp_path, ref, where):
+    d = tmp_path / "proj" / "pcb"
+    d.mkdir(parents=True)
+    board = board_on_disk(d, with_model(Path(FIXTURE_BOARD).read_text(), ref))
+    model = d.parent / where
+    model.parent.mkdir(exist_ok=True)
+    model.write_text("#VRML V2.0 utf8\n")
+    (tmp_path / "copy").mkdir()
+
+    copy = project_copy.ProjectCopy(board.path, file_state(board.path)["sha256"], tmp_path / "copy")
+
+    assert (copy.root / where).read_bytes() == model.read_bytes()
+    assert copy.not_copied == []
+
+
+def test_a_model_that_cannot_be_staged_is_never_a_pass(tmp_path):
+    d = tmp_path / "a" / "proj" / "pcb"
+    d.mkdir(parents=True)
+    (tmp_path / "a" / "r.wrl").write_text("#VRML V2.0 utf8\n")
+    ref = board_on_disk(d, with_model(Path(FIXTURE_BOARD).read_text(), "${KIPRJMOD}/../../r.wrl"))
+
+    r = check(ref, Engines(cli=cli_report(source=Path(ref.path).name)))
+
+    assert r["verdict"] == "incomplete", r
+    assert any("could not be copied" in x and "r.wrl" in x for x in r["reasons"]), r
+
+
+def test_engine_temp_files_are_removed(project, monkeypatch):
+    seen: list[Path] = []
+    engines = Engines()
+
+    def run(argv, timeout_s, cwd, env):
+        scratch = Path(env["TMPDIR"])
+        (scratch / "erc_left_behind.json").write_text("{}")
+        seen.append(scratch)
+        return engines(argv, timeout_s, cwd)
+
+    monkeypatch.setattr(S, "default_runner", run)
+    r = signoff_check(make_session(SyncFake(project[1])), kct=KCT, kicad_cli=CLI)
+
+    assert r["verdict"] == "pass", r
+    assert len(seen) == 2 and not any(path.exists() for path in seen)
+
+
+@pytest.mark.parametrize("present", [True, False])
+def test_installed_engines_see_the_same_models_and_leave_no_temp_files(
+    tmp_path, monkeypatch, present
+):
+    d = tmp_path / "proj"
+    (d / "models").mkdir(parents=True)
+    if present:
+        (d / "models" / "r.wrl").write_text("#VRML V2.0 utf8\n")
+    text = with_model(Path(FIXTURE_BOARD).read_text(), "${KIPRJMOD}/models/r.wrl")
+    ref = board_on_disk(d, text)
+    (d / "demo.kicad_sch").write_text(
+        '(kicad_sch (version 20250114) (generator "eeschema")'
+        ' (uuid "00000000-0000-0000-0000-000000000001") (paper "A4") (lib_symbols))'
+    )
+    temp = tmp_path / "tmp"
+    temp.mkdir()
+    for name in ("TMPDIR", "TEMP", "TMP"):
+        monkeypatch.setenv(name, str(temp))
+    monkeypatch.setattr(tempfile, "tempdir", str(temp))
+
+    def model_findings(findings):
+        return sorted(f["message"] for f in findings if f["rule_id"] == "model_coverage")
+
+    direct = default_runner([find_kct(), "check", ref.path, "--format", "json"], 300, str(d))
+    expected = model_findings(json.loads(direct.stdout)["findings"])
+    shutil.rmtree(temp)  # the direct run leaves its own ERC report
+    temp.mkdir()
+
+    r = signoff_check(make_session(SyncFake(ref)))
+
+    assert model_findings(r["engines"]["kct"]["findings"]) == expected, r
+    # KiCad itself keeps an (empty) runtime directory in the temp directory.
+    assert [p for p in temp.rglob("*") if p.is_file()] == []

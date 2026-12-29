@@ -7,7 +7,9 @@ they write (``.kicad_prl``) is thrown away with the copy.
 The copy keeps the layout: the board's directory, and its parent's
 ``project.kct``, ``manufacturing`` and ``output``. When ``project.kct`` is in the
 parent, the whole parent is the project and is copied. Only design files are
-copied (by suffix), and everything under a ``manufacturing`` directory.
+copied (by suffix), everything under a ``manufacturing`` directory, and the
+local 3D models the board names. The artifact paths of ``project.kct`` are
+rebound so that they name the copy.
 """
 
 from __future__ import annotations
@@ -18,7 +20,9 @@ import shutil
 from pathlib import Path
 from typing import Any
 
+import yaml
 from kicad_tools.core.sheet_properties import sheet_file
+from kicad_tools.pcb.model_audit import audit_pcb_models
 from kicad_tools.sexp import parse_file
 from kicad_tools.spec import load_spec
 from kicad_tools.sync.discover import (
@@ -53,6 +57,8 @@ _SUFFIXES = (
     ".csv",
 )
 _NAMES = ("sym-lib-table", "fp-lib-table")
+#: The ``project.artifacts`` keys of ``project.kct`` that name a file.
+_ARTIFACTS = ("schematic", "pcb", "pcb_routed", "project")
 
 
 def _too_large(root: Path) -> OpenKonnectError:
@@ -117,6 +123,69 @@ class ProjectCopy:
                 "Run signoff_check again when nothing else is writing the board.",
                 details={"path": board_path, "sha256_before": sha256, "sha256_after": copied},
             )
+        self._rebind_declaration(board)
+        self._stage_models(board)
+
+    def _rebind_declaration(self, board: Path) -> None:
+        """Point the copied ``project.kct`` at the copy, not at the user's files.
+
+        An artifact path that is absolute, or leaves the mirrored layout and
+        comes back, would otherwise stop naming the copied board, and kct would
+        skip the project's requirements.
+        """
+        config = project_spec_for_pcb(board)
+        if config is None:
+            return
+        staged = self._target(config)
+        if not staged.is_file():
+            raise self._declaration_error(config)
+        data = yaml.safe_load(staged.read_text(encoding="utf-8"))
+        artifacts = ((data or {}).get("project") or {}).get("artifacts") or {}
+        rebound = {}
+        for key in _ARTIFACTS:
+            value = artifacts.get(key)
+            if not value:
+                continue
+            named = config.parent / value
+            named = named.parent.resolve() / named.name
+            if named.is_relative_to(self.source):
+                rebound[key] = Path(os.path.relpath(named, config.parent)).as_posix()
+        if any(artifacts[key] != value for key, value in rebound.items()):
+            artifacts.update(rebound)
+            staged.unlink()  # copy2 kept the mode, which may be read-only
+            staged.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+        before = pcb_matches_spec(board, config, load_spec(config))
+        if pcb_matches_spec(self.board, staged, load_spec(staged)) != before:
+            raise self._declaration_error(config)
+
+    @staticmethod
+    def _declaration_error(config: Path) -> OpenKonnectError:
+        return OpenKonnectError(
+            ErrorCode.KICAD_TOOLS_FAILED,
+            "The project declaration could not be staged in the private project.",
+            details={"path": str(config)},
+        )
+
+    def _stage_models(self, board: Path) -> None:
+        """Copy the project's own 3D models, which ``kct check`` looks for.
+
+        A model that kct classifies differently on the copy was not staged, and
+        is listed in ``not_copied``.
+        """
+        try:
+            original = audit_pcb_models(board).refs
+        except Exception:  # noqa: BLE001 - kct check reports a board it cannot read
+            return
+        for _, _, _, path in original:
+            if path and os.path.isfile(path):
+                model = Path(os.path.abspath(path))
+                if model.is_relative_to(self.source):
+                    self._file(model)
+        staged = audit_pcb_models(Path(self.board)).refs
+        for (_, raw, before, path), (_, _, after, _) in zip(original, staged, strict=True):
+            missed = str(path or raw)
+            if before != after and missed not in self.not_copied:
+                self.not_copied.append(missed)
 
     def _target(self, path: Path) -> Path:
         return self.root / path.relative_to(self.source)
