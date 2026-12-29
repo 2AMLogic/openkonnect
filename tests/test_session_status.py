@@ -249,6 +249,7 @@ def test_unsaved_board_status_always_answers_with_no_path():
         "run_kct_handoff",
         "snapshot_board",
         "quick_check",
+        "mistake_scan",
         "render_board",
     ):
         assert caps[tool]["supported"] is False

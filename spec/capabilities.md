@@ -1559,6 +1559,24 @@ made live.
   of which checks ran.
 - **Failure modes:** incomplete coverage is reported, never hidden.
 - **Sources:** P-T5, P-T7.
+- **Status:** built.
+- **As built** (kicad-tools 0.39.0): the input is `categories`, names from
+  `kct detect-mistakes --list-categories`; without it every category is
+  scanned, and an unknown name is `invalid_argument` with the accepted names.
+  `kct` takes one `--category` per run, so each requested category is its own
+  run, and all runs share one time bound. The result has `signoff: false`,
+  `source: "snapshot"`, the snapshot ID, `scope`, `coverage` (kicad-tools'
+  entries, with status and reason), `categories_not_checked` (no check in the
+  category, or none ran to completion) and `coverage_complete`, which is false
+  if either of those applies. A scan of every category therefore never reports
+  complete coverage while kicad-tools lists categories with no check.
+  `schema_version`, `pcb_sha256` and `findings` sit at the top level, so the
+  whole result is SES-09's input. At most 100 findings are listed, unwaived
+  errors first, with `truncated` and `counts` over the full set. A failed or
+  timed-out run, or a report that cannot be read in full, is an error with no
+  findings. The snapshot is temporary and removed on every path. Only
+  `.kicad_pro` and `.kicad_dru` are copied beside it, so the schematic and
+  waivers are not read, and checks that need the schematic are incomplete.
 
 ### REV-05 `clearance_probe`
 - **Class:** file-level · **kicad-tools:** upstream gap (G6). The
