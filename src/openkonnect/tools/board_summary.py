@@ -35,7 +35,7 @@ def board_summary(session: Session) -> dict[str, Any]:
     if box is None:
         outline: dict[str, Any] = {
             "present": False,
-            "reason": "No board-level shapes on Edge.Cuts.",
+            "reason": "No shapes on Edge.Cuts.",
         }
     else:
         outline = {
@@ -45,8 +45,8 @@ def board_summary(session: Session) -> dict[str, Any]:
             "frame": "file",
             "origin_mm": {"x": _mm(box["x0_nm"]), "y": _mm(box["y0_nm"])},
             "basis": (
-                "bounding box of board-level Edge.Cuts shape geometry, excluding"
-                " stroke width; footprint Edge.Cuts graphics excluded"
+                "bounding box of Edge.Cuts shape geometry, excluding stroke width;"
+                " footprint Edge.Cuts graphics included"
             ),
         }
 

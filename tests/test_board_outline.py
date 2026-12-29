@@ -117,7 +117,7 @@ def test_the_basis_names_the_tolerance_the_sampling_and_the_exclusions():
     assert "0.01 mm" in basis
     assert "5.0 degrees" in basis
     assert "excluding stroke width" in basis
-    assert "footprint Edge.Cuts graphics excluded" in basis
+    assert "footprint Edge.Cuts graphics included" in basis
 
 
 def test_a_board_with_a_cutout_keeps_two_loops_and_does_not_merge_them():

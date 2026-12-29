@@ -189,14 +189,26 @@ def _pad(pad_id: str, number: str, net: str, x_mm: float, y_mm: float) -> Pad:
 
 
 class Untouched(FootprintInstance):
-    """A footprint that does not match ``refs``: its ``definition.pads`` must never be read."""
+    """A footprint that does not match ``refs``: its ``definition.pads`` must never be read.
+
+    Its ``definition.shapes`` are read, for the board outline.
+    """
 
     def __init__(self, ref: str, fp_id: str, pads: list[tuple[str, str]]) -> None:
         super().__init__(_footprint(ref, fp_id, pads).proto)
 
     @property
     def definition(self) -> Any:
-        raise AssertionError(f"{self.reference_field.text.value}: definition.pads was traversed")
+        ref = self.reference_field.text.value
+
+        class _Definition:
+            shapes: list[Any] = []
+
+            @property
+            def pads(self) -> Any:
+                raise AssertionError(f"{ref}: definition.pads was traversed")
+
+        return _Definition()
 
 
 class BoardFake:

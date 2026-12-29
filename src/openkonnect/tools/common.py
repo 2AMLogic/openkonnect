@@ -183,23 +183,22 @@ def frame_offset(outline_nm: dict[str, int] | None) -> dict[str, Any]:
     """The ``board`` frame's origin in the ``file`` frame (C-1).
 
     ``board`` coordinates are ``file`` coordinates minus this offset. The
-    origin is the top-left corner of the board-level Edge.Cuts shapes'
-    geometry, without their stroke width, the same basis ``board_summary`` uses
-    for the outline. Footprint-owned Edge.Cuts graphics do not count, as in
-    ``kct``'s board origin.
+    origin is the top-left corner of the Edge.Cuts shapes' geometry, without
+    their stroke width, the same basis ``board_summary`` uses for the outline.
+    Footprint-owned Edge.Cuts graphics count, as in ``kct``'s board origin.
     """
     if outline_nm is None:
         return {
             "present": False,
-            "reason": "No board-level shapes on Edge.Cuts, so the board frame is undefined.",
+            "reason": "No shapes on Edge.Cuts, so the board frame is undefined.",
         }
     return {
         "present": True,
         "x_mm": mm(outline_nm["x0_nm"]),
         "y_mm": mm(outline_nm["y0_nm"]),
         "basis": (
-            "top-left of the board-level Edge.Cuts geometry bounding box, excluding"
-            " stroke width; footprint Edge.Cuts graphics excluded"
+            "top-left of the Edge.Cuts geometry bounding box, excluding stroke"
+            " width; footprint Edge.Cuts graphics included"
         ),
         "board_from_file": "board = file - offset",
     }
@@ -336,7 +335,7 @@ def require_box_frame(
 
     if box is not None and box["frame"] == "board" and outline_nm is None:
         raise E.invalid_argument(
-            f"{name}.frame 'board' needs board-level Edge.Cuts shapes, and this board has none. "
+            f"{name}.frame 'board' needs Edge.Cuts shapes, and this board has none. "
             "Use frame 'file'.",
             frame_offset=frame_offset(None),
         )

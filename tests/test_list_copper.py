@@ -341,6 +341,9 @@ class BoardFake:
     def __init__(self, tracks: list[Any], vias: list[Any], shapes: list[Any] | None = None) -> None:
         self._tracks, self._vias, self._shapes = tracks, vias, list(shapes or [])
 
+    def get_footprints(self) -> list[Any]:
+        return []
+
     def get_tracks(self) -> list[Any]:
         return list(self._tracks)
 

@@ -17,8 +17,12 @@ if TYPE_CHECKING:
     from .backend import BoardRef, KipyBackend
 
 
-def _edge_outline(board: Any) -> tuple[list[Any], dict[str, int] | None]:
-    """Board-level Edge.Cuts shapes and the box of their geometry (file frame, nm).
+def _edge_outline(
+    board: Any, footprints: list[Any] | None = None
+) -> tuple[list[Any], dict[str, int] | None]:
+    """Edge.Cuts shapes and the box of their geometry (file frame, nm).
+
+    The shapes are the board-level graphics and those owned by footprints.
 
     The box is the shapes' own geometry (corners, endpoints, arc, circle and
     curve extents), not ``get_item_bounding_box``: KiCad's box includes the
@@ -37,20 +41,24 @@ def _edge_outline(board: Any) -> tuple[list[Any], dict[str, int] | None]:
     kipy shape classes raises ``internal_error`` instead of being skipped, so
     the outline is never silently wrong.
 
-    Only board-level Edge.Cuts graphics count; footprint-owned ones are
-    excluded to match ``kct``'s board origin (C-1, #41). No filter is needed:
-    KiCad 10.0.7 does not return footprint children from board-level
-    ``GetItems(KOT_PCB_SHAPE)`` (they come only through
-    ``FootprintInstance.definition``; docs/ipc-client.md).
+    Footprint-owned graphics count because they do in ``kct``'s board origin
+    (C-1; #136, #264). KiCad 10.0.7 does not return them from board-level
+    ``GetItems(KOT_PCB_SHAPE)``: they come only through
+    ``FootprintInstance.definition``, already in absolute file coordinates
+    (docs/ipc-client.md). ``definition.shapes`` also keeps an unclassified shape
+    as a bare ``BoardShape``. ``footprints`` is ``board.get_footprints()`` when
+    the caller has it already, so that it is not asked for twice.
     """
     from kipy.proto.board.board_types_pb2 import BoardLayer
     from kipy.proto.common.types import KiCadObjectType
 
-    edge = [
-        s
-        for s in board.get_items([KiCadObjectType.KOT_PCB_SHAPE])
-        if s.layer == BoardLayer.BL_Edge_Cuts
+    if footprints is None:
+        footprints = board.get_footprints()
+    graphics = [
+        *board.get_items([KiCadObjectType.KOT_PCB_SHAPE]),
+        *(shape for fp in footprints for shape in fp.definition.shapes),
     ]
+    edge = [s for s in graphics if s.layer == BoardLayer.BL_Edge_Cuts]
     extents = [e for e in (_shape_extent(s) for s in edge) if e is not None]
     outline = None
     if extents:

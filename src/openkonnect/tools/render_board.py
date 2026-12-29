@@ -102,7 +102,7 @@ class RenderRequest:
 @dataclass
 class _Captured:
     board: BoardCapture
-    #: Board-level Edge.Cuts extents; read only for a board-view render.
+    #: Edge.Cuts extents; read only for a board-view render.
     outline_nm: dict[str, int] | None
 
 

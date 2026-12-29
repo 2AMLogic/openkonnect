@@ -1,5 +1,5 @@
 """Opt-in CLI regression pinning the ``kct route`` / ``kct route-auto`` write
-targets on the locked kicad-tools (issue #113).
+targets on the locked kicad-tools (issues #113, #264).
 
 Unlike the other ``live_kicad`` tests this one needs no running KiCad and no
 open board: it runs the real ``kct`` executable directly on a fresh temporary
@@ -14,13 +14,17 @@ loudly instead of silently invalidating the prose in
   and writes ``<stem>_routed.kicad_pcb`` beside it, exiting 0;
 - ``kct route-auto --net SIG <board>`` with no ``-o`` writes nothing at all,
   still exiting 0;
-- ``kct route <board> -o <board> --auto-layers`` writes the board in place
-  exactly, with no ``_4layer`` / ``_6layer`` files (the fixture routes at 2
-  layers, so escalation never runs) and leaves a ``<stem>.kicad_prl`` sibling.
+- ``kct route <board> -o <board>`` with no ``--timeout`` exits 1 and changes
+  nothing: the default 90 s budget refuses an in-place write (#264);
+- with ``--timeout 0`` the same command writes the board in place, with or
+  without an explicit ``--auto-layers``, and leaves no ``_4layer`` /
+  ``_6layer`` board (the fixture routes at 2 layers, so escalation never runs
+  here; it was observed once by hand, see ``docs/handoff-protocol.md``);
+- ``kct route-auto --net SIG <board> -o <board>`` writes only the board.
 
-Observed against kicad-tools 0.29.0 on 2026-11-20 (issue #113); the same
-behaviour was observed on 0.24.0 (#37, #63). Run with
-``uv run pytest --live -m live_kicad -rs`` after ``uv sync --locked``.
+Observed against kicad-tools 0.39.0 on 2026-12-29 (issue #264). The two
+no-``-o`` results were also observed on 0.29.0 (#113) and 0.24.0 (#37, #63).
+Run with ``uv run pytest --live -m live_kicad -rs`` after ``uv sync --locked``.
 """
 
 from __future__ import annotations
@@ -68,7 +72,7 @@ def test_route_without_output_writes_sibling_not_the_board(board: Path):
     kct = find_kct()
     assert kct is not None
     before = _sha256(board)
-    r = _run(kct, "route", str(board))
+    r = _run(kct, "route", str(board), "--timeout", "0")
     assert r.returncode == 0, r.stderr
     # No -o: the open board would stay unchanged while kct exits 0.
     assert _sha256(board) == before
@@ -89,17 +93,36 @@ def test_route_auto_without_output_writes_nothing(board: Path):
     assert {p.name for p in board.parent.iterdir()} == names_before
 
 
-def test_route_auto_layers_inplace_writes_board_exactly(board: Path):
+def test_timed_inplace_route_is_refused_and_writes_nothing(board: Path):
     kct = find_kct()
     assert kct is not None
     before = _sha256(board)
-    r = _run(kct, "route", str(board), "-o", str(board), "--auto-layers")
+    r = _run(kct, "route", str(board), "-o", str(board))
+    # The reason run_kct_handoff requires --timeout 0 on route.
+    assert r.returncode == 1, r.stdout
+    assert "--timeout 0" in r.stderr
+    assert _sha256(board) == before
+    assert {p.name for p in board.parent.iterdir()} == {board.name}
+
+
+@pytest.mark.parametrize("extra", [[], ["--auto-layers"]], ids=["default", "auto-layers"])
+def test_route_inplace_writes_board_exactly(board: Path, extra: list[str]):
+    kct = find_kct()
+    assert kct is not None
+    before = _sha256(board)
+    r = _run(kct, "route", str(board), "-o", str(board), "--timeout", "0", *extra)
     assert r.returncode == 0, r.stderr
-    # An explicit --auto-layers honors the output path exactly: the board
-    # changes in place and no _4layer/_6layer file appears (the fixture
-    # routes at 2 layers, so escalation never runs).
     assert _sha256(board) != before
-    assert not list(board.parent.glob(f"{board.stem}_4layer*"))
-    assert not list(board.parent.glob(f"{board.stem}_6layer*"))
-    # New in 0.29.0: the route leaves a .kicad_prl sibling (issue #113).
+    boards = {p.name for p in board.parent.glob("*.kicad_pcb")}
+    assert boards == {board.name}
     assert (board.parent / f"{board.stem}.kicad_prl").is_file()
+
+
+def test_route_auto_inplace_writes_only_the_board(board: Path):
+    kct = find_kct()
+    assert kct is not None
+    before = _sha256(board)
+    r = _run(kct, "route-auto", "--net", "SIG", str(board), "-o", str(board))
+    assert r.returncode == 0, r.stderr
+    assert _sha256(board) != before
+    assert {p.name for p in board.parent.iterdir()} == {board.name}

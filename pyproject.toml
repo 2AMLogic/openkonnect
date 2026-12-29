@@ -20,7 +20,7 @@ dependencies = [
     # The extras are render_board's renderers (LAY-18): CairoSVG for
     # `kct screenshot`, matplotlib for `kct board-view`. CairoSVG needs the
     # system's libcairo.
-    "kicad-tools[screenshot,visualization]>=0.29,<0.30",
+    "kicad-tools[screenshot,visualization]>=0.39,<0.40",
     "mcp>=1.2,<2",
 ]
 

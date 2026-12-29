@@ -30,12 +30,12 @@ DESCRIPTION = (
     "Edge.Cuts shapes is reported as "
     "present: false, and Edge.Cuts shapes that do not close are reported as "
     "closed: false with the open chains and the gap that defeated them -- never as a "
-    "rectangle. Footprint-owned Edge.Cuts graphics and stroke width are excluded, as in "
-    "board_summary. No board open is no_document."
+    "rectangle. Footprint-owned Edge.Cuts graphics are included and stroke width is "
+    "excluded, as in board_summary. No board open is no_document."
 )
 
 #: Wording ``board_summary`` uses for the same condition, so the two agree.
-NO_EDGE_CUTS_REASON = "No board-level shapes on Edge.Cuts."
+NO_EDGE_CUTS_REASON = "No shapes on Edge.Cuts."
 
 #: KiCad reports an untouched origin as (0, 0) and gives no way to tell that
 #: apart from one the user deliberately placed there.
@@ -71,8 +71,8 @@ def describe_loop(loop: dict[str, Any]) -> dict[str, Any]:
 
 def _basis(data: dict[str, Any]) -> str:
     return (
-        "board-level Edge.Cuts shape geometry, excluding stroke width; footprint "
-        "Edge.Cuts graphics excluded. Endpoints within "
+        "Edge.Cuts shape geometry, excluding stroke width; footprint Edge.Cuts "
+        "graphics included. Endpoints within "
         f"{mm(data['chain_tolerance_nm'])} mm are joined; arcs and circles are sampled "
         f"every {data['arc_step_deg']} degrees, so a loop containing one is an "
         "approximation of the curve"

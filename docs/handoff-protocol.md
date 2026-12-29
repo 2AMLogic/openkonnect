@@ -433,7 +433,8 @@ The checklist and the existing live test (step 5) are the recorded check.
 ## `run_kct_handoff`
 
 `command` is an argv list **without** `kct`, for example
-`["route", "{board}", "-o", "{board}"]`. It is never passed to a shell. The
+`["route", "{board}", "-o", "{board}", "--timeout", "0"]`. It is never passed to
+a shell. The
 token `{board}` is required, and is replaced by the open board's path, so the
 command writes the file KiCad has open. The first tokens must match the
 allow-list of known board-writing commands (`KCT_ALLOW_LIST` in
@@ -454,22 +455,59 @@ cluster such as `-vo X` or `-qoX`, and abbreviations such as `--out` or
 refused with any value and on every subcommand (#65), because on `route` kct
 finds it ambiguous (`--output`, `--oracle-rounds`, `--order-method`). Write
 `-o {board}` or `--output {board}` instead. `--auto-layers` is on by default
-in kicad-tools 0.29.0 and an explicit `--auto-layers` with `-o {board}` writes
-the open board in place exactly, with no `_4layer` file (observed 2026-11-20,
-issue #113), as 0.24.0 already did. The fixture routes at 2 layers, so layer
-escalation itself never ran in that observation; the escalation path keeps its
-0.24.0 observation and upstream #2809. Refusing the explicit flag remains a
-cheap guard, not a correctness need: escalation writes were version-volatile
-historically (pre-0.24 versions wrote `<stem>_4layer.kicad_pcb`).
+in kicad-tools 0.39.0, and an explicit `--auto-layers` with `-o {board}` writes
+the open board in place, with no `_4layer` board (see "Layer escalation"
+below). Refusing the explicit flag remains a cheap guard, not a correctness
+need: escalation writes were version-volatile historically (pre-0.24 versions
+wrote `<stem>_4layer.kicad_pcb`).
 
 `route` and `route-auto` must be given `-o {board}` (in any of the spellings
 above), or the command gives `invalid_argument` before KiCad is contacted
-(#63). Without `-o`, kicad-tools 0.29.0 `route` leaves the input board
+(#63). Without `-o`, kicad-tools 0.39.0 `route` leaves the input board
 byte-identical and writes `<stem>_routed.kicad_pcb` beside it, and
-`route-auto` writes nothing at all — each exiting 0 with the open board
-unchanged (observed 2026-11-20, issue #113; same behaviour as 0.24.0). The
-other allow-listed commands write the board in place when `-o` is absent, so
-for them `-o {board}` is optional.
+`route-auto` writes nothing at all, each exiting 0 with the open board
+unchanged (observed 2026-12-29, issue #264; 0.24.0 and 0.29.0 did the same).
+The other allow-listed commands write the board in place when `-o` is absent,
+so for them `-o {board}` is optional.
+
+`route` must also be given `--timeout 0`, or the command gives
+`invalid_argument` before KiCad is contacted (#264). kicad-tools 0.39.0 gives
+`kct route` a 90 s budget when `--timeout` is absent, and a timed route refuses
+to write the board it read: `-o {board}` exits 1 with `Timed routing requires a
+separate output path`, and nothing is routed (observed 2026-12-29, both with no
+`--timeout` and with `--timeout 120`). A timed route also runs its router in a
+separate process group (read in kicad-tools' MIT `cli/route_deadline.py`),
+which killing the handoff's command would not reach. Bound the run with
+`timeout_s`. An untimed route writes best-so-far checkpoints to its output
+while it runs, so a handoff stopped by `timeout_s` can leave a partly routed
+board in the file. The editor is not reloaded, and the result's `file_changed`
+says whether the file changed.
+
+`route` and `route-auto` also move reference designators on the silkscreen by
+default (observed 2026-12-29 on 0.39.0, "Silk legalisation"), so the reload
+can show more than new copper.
+
+### Layer escalation
+
+A `route` that fits in the board's layers and one that adds layers are
+different outcomes. Both were run on 0.39.0 on 2026-12-29 (issue #264), with
+`-o` on the input board, `--auto-layers` and `--timeout 0`:
+
+- **Two layers, no escalation.** `tests/fixtures/selection.kicad_pcb` routes at
+  2 layers. Exit 0, the board is written in place and keeps 2 copper layers.
+- **Escalated.** A scratch copy of that board (not committed) had a rule area
+  on `F.Cu` and `B.Cu` across its whole height that forbade tracks and vias, and
+  its `GND` pads had no net. `SIG` could not cross on 2 layers. kicad-tools
+  tried 2 layers, then two 4-layer stackups, and exited 0 after writing a
+  **4-layer** board in place, with no `_4layer` board. It left
+  `<stem>_checkpoint_unverified_<random>.kicad_pcb` beside it.
+- **Escalated, then failed a check.** The same scratch board with its `GND`
+  pads kept exited 3 (pour pads left unconnected), after writing the 4-layer
+  board in place. The handoff does not reload after a non-zero exit, and
+  reports `file_changed: true`.
+
+Escalation is on by default, so a handoff `route` can change the board's copper
+layer count. Pass `--no-auto-layers` to keep it.
 
 Each IPC step runs under the normal per-call bound (`--timeout`). The command
 runs under `timeout_s`. The session's connection is not held while it runs, so
@@ -482,53 +520,60 @@ A failure names the step in `failed_step` and keeps the step records so far.
 Some `kct` commands write files next to the board as well as the board itself.
 kicad-tools writes them, not openkonnect, and the handoff does not report or
 remove them. So after a handoff they can show up in `git status`. The
-`kct route` rows below are for **kicad-tools 0.29.0**, observed live on
-2026-11-20 by running the installed CLI on fresh temporary copies of
-`tests/fixtures/selection.kicad_pcb` — once with no output argument, once with
-`-o` on the board itself, and once with an explicit `--auto-layers` (issue
-#113). Rows marked "not re-observed on 0.29" keep their 0.24.0 provenance: a
-read of kicad-tools' MIT source (`kicad_tools/cli/route_cmd.py`,
-`cli/route_receipt.py`, `cli/route_deadline.py`,
-`router/stuck_classifier.py`, `cli/commands/routing.py`,
-`cli/route_lint_gate.py`, `transaction.py` and the `cli/*_cmd.py` module of
-each command below). Other versions may write other files. `<stem>` is the
-file name of the board `kct route` **wrote** (the output board) without
-`.kicad_pcb`: with `-o {board}` that is the open board's stem, without `-o`
-the sidecars carry the `<stem>_routed` stem beside `<stem>_routed.kicad_pcb`
-itself.
+`kct route` rows below marked "0.39.0" were observed on **kicad-tools 0.39.0**
+on 2026-12-29 (issue #264), by running the installed CLI on fresh temporary
+copies of `tests/fixtures/selection.kicad_pcb` with no `-o` and with `-o` on
+the board itself. Earlier observations keep their versions: 0.29.0 on
+2026-11-20 (issue #113), and 0.24.0 (#37, and a read of kicad-tools' MIT source:
+`kicad_tools/cli/route_cmd.py`, `cli/route_receipt.py`,
+`cli/route_deadline.py`, `router/stuck_classifier.py`,
+`cli/commands/routing.py`, `cli/route_lint_gate.py`, `transaction.py` and the
+`cli/*_cmd.py` module of each command below). Other versions may write other
+files. `<stem>` is the file name of the board `kct route` **wrote** (the output
+board) without `.kicad_pcb`: with `-o {board}` that is the open board's stem,
+without `-o` the sidecars carry the `<stem>_routed` stem beside
+`<stem>_routed.kicad_pcb` itself.
 
 **`kct route`** writes these beside the board:
 
 | File | When | Seen live |
 |---|---|---|
-| `<stem>.route.json` | Every completed route. An artifact manifest (`kicad-tools.route-artifacts.v1`) recording the hashes and sizes of the board, `.kicad_pro` and `.kicad_dru` | yes (0.24.0 #37; 0.29.0 2026-11-20) |
-| `<stem>.kicad_pro` (rewritten or created) | Every completed route. It keeps the existing project content and overwrites only the design-rule and severity entries from the manufacturer profile. It is created if missing (the 2026-11-20 runs started without one) | yes (0.24.0 #37; 0.29.0 2026-11-20) |
-| `<stem>.kicad_dru` | Every completed route. The manufacturer's rules go in a marked block, and hand-written rules in an existing file are kept | yes (0.24.0 #37; 0.29.0 2026-11-20) |
-| `<stem>.fab_profile.json` | Every completed route. It names the manufacturer profile used. Bare `fab_profile.json` in 0.24.0; stem-prefixed in 0.29.0 | yes (0.24.0 #37; 0.29.0 2026-11-20) |
-| `<stem>.net_class_map.json` | When the route has a net-class map. 0.24.0 wrote a bare `net_class_map.json`; 0.29.0 prefixes it with the output stem. Diverted to `net_class_map.effective.json` when the input map has the colliding name (not re-observed on 0.29; 0.29.0 `--help` and 0.24.0 source) | yes (0.24.0 #37; 0.29.0 2026-11-20) |
-| `<stem>.routing_plan.json` | When the router built a routing plan | yes (0.24.0 #37; 0.29.0 2026-11-20) |
-| `<stem>.access_witness.json` | When the router recorded any commits (its commit journal) | yes (0.24.0 #37; 0.29.0 2026-11-20) |
-| `<stem>.decisions.json` | Every completed route (observed 2026-11-20): a routing-decisions journal (per-decision action, components, nets, rationale, `decided_by`). Not in the 0.24.0 inventory | yes (0.29.0 2026-11-20) |
-| `<stem>.kicad_prl` | Every completed route (observed 2026-11-20): KiCad project-local settings beside the output board. Not in the 0.24.0 inventory, which only saw `_4layer.kicad_prl` / `_6layer.kicad_prl` siblings deleted | yes (0.29.0 2026-11-20) |
+| `<stem>.route.json` | Every completed route. An artifact manifest (`kicad-tools.route-artifacts.v1`) recording the hashes and sizes of the board, `.kicad_pro` and `.kicad_dru` | yes (0.24.0 #37; 0.29.0 2026-11-20; 0.39.0 2026-12-29) |
+| `<stem>.kicad_pro` (rewritten or created) | Every completed route. It keeps the existing project content and overwrites only the design-rule and severity entries from the manufacturer profile. It is created if missing (the 2026-11-20 runs started without one) | yes (0.24.0 #37; 0.29.0 2026-11-20; 0.39.0 2026-12-29) |
+| `<stem>.kicad_dru` | Every completed route. The manufacturer's rules go in a marked block, and hand-written rules in an existing file are kept | yes (0.24.0 #37; 0.29.0 2026-11-20; 0.39.0 2026-12-29) |
+| `<stem>.fab_profile.json` | Every completed route. It names the manufacturer profile used. Bare `fab_profile.json` in 0.24.0; stem-prefixed in 0.29.0 | yes (0.24.0 #37; 0.29.0 2026-11-20; 0.39.0 2026-12-29) |
+| `<stem>.net_class_map.json` | When the route has a net-class map. 0.24.0 wrote a bare `net_class_map.json`; 0.29.0 prefixes it with the output stem. Diverted to `net_class_map.effective.json` when the input map has the colliding name (not re-observed on 0.29; 0.29.0 `--help` and 0.24.0 source) | yes (0.24.0 #37; 0.29.0 2026-11-20; 0.39.0 2026-12-29) |
+| `<stem>.routing_plan.json` | When the router built a routing plan | yes (0.24.0 #37; 0.29.0 2026-11-20; 0.39.0 2026-12-29) |
+| `<stem>.access_witness.json` | When the router recorded any commits (its commit journal) | yes (0.24.0 #37; 0.29.0 2026-11-20; 0.39.0 2026-12-29) |
+| `<stem>.decisions.json` | Every completed route (observed 2026-11-20): a routing-decisions journal (per-decision action, components, nets, rationale, `decided_by`). Not in the 0.24.0 inventory | yes (0.29.0 2026-11-20; 0.39.0 2026-12-29) |
+| `<stem>.kicad_prl` | Every completed route (observed 2026-11-20): KiCad project-local settings beside the output board. Not in the 0.24.0 inventory, which only saw `_4layer.kicad_prl` / `_6layer.kicad_prl` siblings deleted | yes (0.29.0 2026-11-20; 0.39.0 2026-12-29) |
 | `current_paths.json` (or `current_paths.effective.json`) | Only with `--current-paths` | no (0.24.0 source; not re-observed on 0.29) |
 | `<stem>.search_failures.json` | Only when a net's search failed. A route with no failures deletes an old one | no (0.24.0 source; not re-observed on 0.29) |
 | `<stem>_partial.kicad_pcb`, with `_partial` copies of the sidecars above | Only when the route is interrupted or times out | no (0.24.0 source; not re-observed on 0.29) |
 | `<stem>.timeout.json` | Only when the route runs out of its `--timeout` deadline | no (0.24.0 source; not re-observed on 0.29) |
-| `<stem>_4layer.kicad_pcb` / `<stem>_6layer.kicad_pcb` | Never written in the 0.29.0 runs (2026-11-20): the fixture routes at 2 layers, so `--auto-layers` escalation never ran, and the explicit `--auto-layers` run wrote the output path exactly with no `_4layer` file — as 0.24.0 already did (upstream #2809). A route may instead delete stale files of these names, and `<stem>_4layer.kicad_prl` / `<stem>_6layer.kicad_prl`, left beside the output by older versions | escalation path: 0.24.0 observation + upstream #2809; not re-observed on 0.29 |
+| `<stem>_4layer.kicad_pcb` / `<stem>_6layer.kicad_pcb` | Not written by an escalated route on 0.39.0 (see "Layer escalation"), nor in the 0.29.0 and 0.24.0 runs, which never escalated (upstream #2809). A route may instead delete stale files of these names, and `<stem>_4layer.kicad_prl` / `<stem>_6layer.kicad_prl`, left beside the output by older versions | no |
+| `<stem>_checkpoint_unverified_<random>.kicad_pcb` | An escalated route keeps a snapshot of an attempt. It is not the result, and not checked | yes (0.39.0 2026-12-29, escalated runs only) |
+| `.<board file name>.kct-route.lock` and `.lock.guard` | The lock that stops two routes writing one board. The lock is removed when the run ends; a killed run can leave it, and a later run takes it over. The empty guard file is never removed | guard: yes (0.39.0, a timed run); lock: no (0.39.0 source) |
 
-"Seen live" now covers two observation sets: the file appeared when
+"Seen live" now covers three observation sets: the file appeared when
 `kct route` ran through `run_kct_handoff` on
 `tests/fixtures/selection.kicad_pcb` with KiCad 10.0.7 on kicad-tools 0.24.0
-(#37), and it appeared in the direct 0.29.0 CLI runs of 2026-11-20 (issue
-#113). In the #37 runs a `.kicad_pro` was already present beside the board,
-so it was rewritten, not created; the 2026-11-20 runs started with none, and
-`kct route` created it.
+(#37), in the direct 0.29.0 CLI runs of 2026-11-20 (issue #113), or in the
+direct 0.39.0 CLI runs of 2026-12-29 (issue #264). No handoff has been run
+through KiCad on 0.39.0. In the #37 runs a `.kicad_pro` was already present
+beside the board, so it was rewritten, not created; the later runs started
+with none, and `kct route` created it.
 
 **The other allow-listed commands**, run with the output on the board itself
-(in place, or `-o {board}`), write only the board — confirmed for `route-auto`
-on 0.29.0 (2026-11-20, issue #113: the in-place run wrote the board and
-nothing else); the rest keeps its 0.24.0 source-read provenance — apart from
-these opt-in cases:
+(in place, or `-o {board}`), write the board and at most a `<stem>.kicad_prl`.
+On 0.39.0 (2026-12-29, issue #264, without `-o` on copies of the fixture):
+`route-auto` (with `-o`), `stitch`, `zones add`, `zones batch`, `fix-vias`,
+`fix-silkscreen`, `fix-footprints` and `place-silk-refs` wrote nothing but the
+board or nothing at all; `optimize-traces`, `zones fill`, `fix-drc` and
+`repair-clearance` also left `<stem>.kicad_prl`. `optimize-placement` could not
+be observed: its default strategy needs kicad-tools' `placement` extra, which
+openkonnect does not install, so it exits 1 and writes nothing. The opt-in
+cases below keep their earlier source-read provenance:
 
 - `route-auto --checkpoint <file>` writes the checkpoint board and its
   `.checkpoint.json` at the path you give. `run_kct_handoff` refuses
@@ -555,7 +600,7 @@ What to do with them:
   `kct check` reads the fab-profile and net-class-map sidecars to check against
   the same manufacturer tier and net classes as the route. Keeping them is a
   valid choice.
-- **Ignore.** Add the generated names to `.gitignore` (0.29.0 names; 0.24.0
+- **Ignore.** Add the generated names to `.gitignore` (0.39.0 names; 0.24.0
   wrote bare `fab_profile.json` / `net_class_map.json`):
 
   ```gitignore
@@ -571,6 +616,8 @@ What to do with them:
   current_paths*.json
   *.kicad_prl
   *_partial.kicad_pcb
+  *_checkpoint_unverified_*.kicad_pcb
+  .*.kct-route.lock*
   *.lint-rejected.kicad_pcb
   *.failed-*.kicad_pcb
   .*.lint-gate-*/

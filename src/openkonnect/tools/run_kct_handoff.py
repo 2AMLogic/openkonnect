@@ -52,8 +52,11 @@ DESCRIPTION = (
     "reload refuse with document_dirty, and nothing is lost; discard_unsaved=true reloads "
     "anyway and discards that edit. command is an argv list without 'kct', and must "
     "contain the token {board}, which is replaced by the board's path, e.g. "
-    '["route", "{board}", "-o", "{board}"]. route and route-auto must include '
-    "-o {board}, because without it they do not write the open board. Board only on "
+    '["route", "{board}", "-o", "{board}", "--timeout", "0"]. route and route-auto must '
+    "include -o {board}, because without it they do not write the open board. route must "
+    "also include --timeout 0, because a timed kct route refuses to write the board it "
+    "read; timeout_s bounds the run. route adds copper layers by default when the board "
+    "does not route on the ones it has (--no-auto-layers prevents that). Board only on "
     "KiCad 10."
 )
 

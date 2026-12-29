@@ -361,13 +361,14 @@ class KipyBackend:
         zones = board.get_zones()
         nets = [n for n in board.get_nets() if n.name]
 
-        edge, outline = _edge_outline(board)
+        footprints = list(board.get_footprints())
+        edge, outline = _edge_outline(board, footprints)
 
         return {
             "title_block": title_block,
             "copper_layers": board.get_copper_layer_count(),
             "enabled_layers": len(board.get_enabled_layers()),
-            "footprints": len(board.get_footprints()),
+            "footprints": len(footprints),
             "nets": len(nets),
             "track_segments": len(tracks) - arcs,
             "track_arcs": arcs,
