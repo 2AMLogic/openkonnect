@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import importlib
 import io
 import json
 import os
@@ -22,7 +23,6 @@ from pathlib import Path
 
 import anyio
 import kicad_tools.boardview.render as kct_view
-import kicad_tools.mcp.tools.screenshot as kct_screenshot
 import pytest
 from kicad_tools.cli import main as kct_main
 from mcp.shared.memory import create_connected_server_and_client_session
@@ -36,6 +36,13 @@ from openkonnect.tools.render_board import render_board
 
 from .conftest import SELECTION_BOARD, make_session
 from .file_sync_fakes import CODES, SyncFake, board_on_disk, connection_cases
+
+# The module behind `kct screenshot`: under `mcp` in the locked release, moved
+# to the top level on kicad-tools main (the kicad-tools-main CI job).
+try:
+    kct_screenshot = importlib.import_module("kicad_tools.screenshot")
+except ModuleNotFoundError:
+    kct_screenshot = importlib.import_module("kicad_tools.mcp.tools.screenshot")
 
 SAVED = Path(SELECTION_BOARD).read_text(encoding="utf-8")
 #: The editor's board: R1 moved and not saved.
