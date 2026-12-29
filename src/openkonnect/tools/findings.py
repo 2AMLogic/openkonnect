@@ -24,6 +24,7 @@ version-1 finding (wrong ``schema_version``, missing fields) raises
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass
 from typing import Any
 
@@ -35,6 +36,36 @@ SUPPORTED_SCHEMA_VERSION = 1
 
 #: The locator fields every versioned finding carries.
 _LOCATOR_FIELDS = ("refs", "pads", "nets", "point", "bbox", "layer")
+
+
+_SEVERITY_ORDER = {"error": 0, "warning": 1, "info": 2}
+
+
+def bounded(found: list[dict[str, Any]], limit: int) -> dict[str, Any]:
+    """The first ``limit`` findings, worst first, with counts of the full set."""
+    live = [f for f in found if not f.get("waived")]
+    severities = Counter(f["severity"] for f in live)
+    ordered = sorted(
+        found,
+        key=lambda f: (
+            bool(f.get("waived")),
+            _SEVERITY_ORDER.get(f["severity"], len(_SEVERITY_ORDER)),
+        ),
+    )
+    listed = ordered[:limit]
+    return {
+        "counts": {
+            "total": len(found),
+            "returned": len(listed),
+            "errors": severities["error"],
+            "warnings": severities["warning"],
+            "infos": severities["info"],
+            "waived": len(found) - len(live),
+            "by_rule": dict(Counter(str(f.get("rule_id")) for f in found).most_common()),
+        },
+        "truncated": len(listed) < len(found),
+        "findings": listed,
+    }
 
 
 @dataclass(frozen=True)
