@@ -1541,15 +1541,19 @@ made live.
   2026-12-29): the inputs are `mfr` and `allow_save`. SES-04 runs for the board
   only; the result gives its action and whether the saved file matched the
   editor, and says that the schematic's saved state was not verified (KiCad 10
-  cannot show it). Both engines run on the file where it is, so `kct` reads the
-  schematic, manufacturing bundle and sidecars. The engines are `kct check
+  cannot show it). Both engines run on a temporary copy of the project whose
+  board has the reported hash, never in the user's directories. The copy holds
+  the design files of the board's directory, the parent's `manufacturing/` and
+  `output/`, the whole parent when `project.kct` is there, and sub-sheets below
+  the parent; reported paths are the user's. A file that cannot be copied keeps
+  the verdict from being `pass`, and a project over 5000 files or 512 MiB is
+  `kicad_tools_failed`. The engines are `kct check
   --format json` (with `--mfr` when given) and `kicad-cli pcb drc
   --refill-zones --format json --severity-error --severity-warning`;
   `--save-board` and `kct check --refill-zones` are never passed, and `kct
   readiness`, which refills, saves and exports, is not used. `kicad-cli pcb drc`
   and the `kicad-cli sch erc` inside `kct check` create or rewrite
-  `<stem>.kicad_prl`; the files beside the board and one level up are put back,
-  and `local_settings` says which. A board whose hash changes during the check
+  `<stem>.kicad_prl`, in the copy only. A board whose hash changes during the check
   is `stale_input`, with no verdict. `engines.kct` and `engines.kicad_cli` each
   say `ran`, `counts` and `findings` (at most 100, errors first, counts over
   all); `kicad-cli`'s counts include `unconnected_items`. A failed `kct`
@@ -1587,6 +1591,24 @@ made live.
   of which checks ran.
 - **Failure modes:** incomplete coverage is reported, never hidden.
 - **Sources:** P-T5, P-T7.
+- **Status:** built.
+- **As built** (kicad-tools 0.39.0): the input is `categories`, names from
+  `kct detect-mistakes --list-categories`; without it every category is
+  scanned, and an unknown name is `invalid_argument` with the accepted names.
+  `kct` takes one `--category` per run, so each requested category is its own
+  run, and all runs share one time bound. The result has `signoff: false`,
+  `source: "snapshot"`, the snapshot ID, `scope`, `coverage` (kicad-tools'
+  entries, with status and reason), `categories_not_checked` (no check in the
+  category, or none ran to completion) and `coverage_complete`, which is false
+  if either of those applies. A scan of every category therefore never reports
+  complete coverage while kicad-tools lists categories with no check.
+  `schema_version`, `pcb_sha256` and `findings` sit at the top level, so the
+  whole result is SES-09's input. At most 100 findings are listed, unwaived
+  errors first, with `truncated` and `counts` over the full set. A failed or
+  timed-out run, or a report that cannot be read in full, is an error with no
+  findings. The snapshot is temporary and removed on every path. Only
+  `.kicad_pro` and `.kicad_dru` are copied beside it, so the schematic and
+  waivers are not read, and checks that need the schematic are incomplete.
 
 ### REV-05 `clearance_probe`
 - **Class:** file-level · **kicad-tools:** upstream gap (G6). The

@@ -1,15 +1,15 @@
 """REV-02 ``signoff_check``: the two-engine verdict on the saved board.
 
 SES-04 first makes the saved board match the editor, or refuses. ``kct check``
-and ``kicad-cli pcb drc --refill-zones`` then both read that file, outside the
+and ``kicad-cli pcb drc --refill-zones`` then both read a private,
+hash-verified copy of the saved project (:mod:`.project_copy`), outside the
 session lock. Neither ``--save-board`` nor ``kct check --refill-zones`` is ever
-passed, and the board's hash is checked again afterwards.
+passed, and the source board's hash is checked again afterwards.
 
-The engines run on the file where it is, not on a copy, so that ``kct`` sees the
-schematic, the manufacturing bundle and every sidecar. Observed with KiCad
-10.0.9 (2026-12-29): ``kicad-cli pcb drc``, and the ``kicad-cli sch erc`` that
-``kct check`` runs, create or rewrite ``<stem>.kicad_prl``, the project's local
-editor settings. Those files are put back as they were.
+The engines never run in the user's directories. Observed with KiCad 10.0.9
+(2026-12-29): ``kicad-cli pcb drc``, and the ``kicad-cli sch erc`` that ``kct
+check`` runs, create or rewrite ``<stem>.kicad_prl``; in the copy, that does
+not matter.
 
 ``pass`` needs both engines to run and find no errors, ``fail`` needs errors
 from either, and everything else is ``incomplete`` (C-5). An engine that ran
@@ -20,25 +20,23 @@ started does not: it is ``incomplete``.
 
 from __future__ import annotations
 
-import contextlib
 import json
 import os
-import shutil
-import sys
 import tempfile
-import threading
 import time
-from collections.abc import Iterator
 from typing import Any
 
+from kicad_tools.cli.runner import find_kicad_cli as find_working_kicad_cli
+
 from .. import errors as E
-from ..board_state import file_state, read_bytes
+from ..board_state import file_state
 from ..errors import ErrorCode, OpenKonnectError
 from ..kct import CommandResult, Runner, default_runner, find_kct
 from ..session import Session
 from . import findings as F
 from .common import check_str
-from .quick_check import bounded, read_report
+from .project_copy import ProjectCopy
+from .quick_check import MAX_FINDINGS, read_report
 from .save_before_external_write import save_before_external_write
 
 #: Bounds on the two engines, in seconds. Reported in ``meta``.
@@ -53,16 +51,12 @@ DESCRIPTION = (
     "found errors, otherwise incomplete: a missing kicad-cli, a failed engine or a check that "
     "did not run is never a pass, and reasons says why. Errors include unconnected items. A "
     "board without a schematic or a kct export bundle is incomplete. Optional mfr names a "
-    "manufacturer profile (kct check --mfr). The board file is not changed by the check. "
+    "manufacturer profile (kct check --mfr). The engines run on a temporary copy of the "
+    "project, so the check changes none of its files. "
     "KiCad 10 cannot show whether the open schematic is saved: save it first. engines.kct "
     "can be passed to show_findings."
 )
 
-_SCOPE_NOTE = (
-    "Both engines read the files saved on disk. kicad-cli refilled the zones in memory "
-    "without saving; kct read the zone fills as saved. Violations excluded in KiCad are not "
-    "counted by kicad-cli, and the checks in its ignored_checks are turned off in the project."
-)
 _SCHEMATIC_NOTE = (
     "Not verified: KiCad 10's IPC API cannot show whether the open schematic is saved. ERC "
     "and LVS read the schematic file on disk, so save the schematic in KiCad before relying "
@@ -75,77 +69,11 @@ _DEFAULT_MFR = (
 _SEVERITIES = ("error", "warning", "info", "exclusion")
 _OUTPUT_TAIL = 2000
 
-#: One check at a time, so that no run takes another's ``.kicad_prl`` as the original.
-_RUN_LOCK = threading.Lock()
-
 
 def find_kicad_cli() -> str | None:
-    """``kicad-cli`` on ``PATH``, or where KiCad's installers put it."""
-    found = shutil.which("kicad-cli")
-    if found:
-        return found
-    if sys.platform == "darwin":
-        path = "/Applications/KiCad/KiCad.app/Contents/MacOS/kicad-cli"
-    elif os.name == "nt":
-        path = r"C:\Program Files\KiCad\10.0\bin\kicad-cli.exe"
-    else:
-        return None
-    return path if os.path.isfile(path) else None
-
-
-# -- the .kicad_prl files the engines write ------------------------------------
-
-
-def _prl_files(directories: list[str]) -> list[str]:
-    found: list[str] = []
-    for directory in directories:
-        with contextlib.suppress(OSError), os.scandir(directory) as entries:
-            found += [e.path for e in entries if e.name.endswith(".kicad_prl") and e.is_file()]
-    return sorted(found)
-
-
-def _belongs_to_a_project(prl: str) -> bool:
-    stem = prl.removesuffix(".kicad_prl")
-    return any(os.path.isfile(stem + ext) for ext in (".kicad_pro", ".kicad_pcb", ".kicad_sch"))
-
-
-@contextlib.contextmanager
-def _local_settings_kept(board_path: str) -> Iterator[dict[str, list[str]]]:
-    """Put back the ``.kicad_prl`` files beside the board, and one level up.
-
-    Yields a record of what was put back, filled in on exit.
-    """
-    board_dir = os.path.dirname(board_path)
-    directories = [board_dir, os.path.dirname(board_dir)]
-    before: dict[str, tuple[bytes, os.stat_result]] = {}
-    present = _prl_files(directories)
-    for path in present:
-        with contextlib.suppress(OSError):
-            data = read_bytes(path)
-            if data is not None:
-                before[path] = (data, os.stat(path))
-    record: dict[str, list[str]] = {"restored": [], "removed": [], "not_restored": []}
-    try:
-        yield record
-    finally:
-        for path, (data, stat) in before.items():
-            try:
-                if read_bytes(path) == data:
-                    continue
-                with open(path, "wb") as f:
-                    f.write(data)
-                os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns))
-                record["restored"].append(path)
-            except OSError:
-                record["not_restored"].append(path)
-        for path in _prl_files(directories):
-            if path in present or not _belongs_to_a_project(path):
-                continue
-            try:
-                os.remove(path)
-                record["removed"].append(path)
-            except OSError:
-                record["not_restored"].append(path)
+    """A working ``kicad-cli``, found as kicad-tools finds it, so both engines agree."""
+    found = find_working_kicad_cli()
+    return None if found is None else str(found)
 
 
 # -- the engines ---------------------------------------------------------------
@@ -223,7 +151,7 @@ def _run_kct(
             "The output of kct check could not be read, so there is no result.",
             details={"reason": f"{type(e).__name__}: {e}", "exit_code": res.returncode},
         ) from None
-    listed = bounded(report["findings"])
+    listed = F.bounded(report["findings"], MAX_FINDINGS)
     listed["counts"]["errors"] = max(listed["counts"]["errors"], summary_errors)
     return {
         "ran": True,
@@ -330,7 +258,7 @@ def _run_kicad_cli(board_path: str, runner: Runner, cli: str | None) -> dict[str
                 "The report of kicad-cli pcb drc could not be read, so there is no result.",
                 details={"reason": f"{type(e).__name__}: {e}", **output},
             ) from None
-    listed = bounded(found)
+    listed = F.bounded(found, MAX_FINDINGS)
     del listed["counts"]["waived"]
     unconnected = sum(1 for f in found if f["section"] == "unconnected_items")
     listed["counts"]["unconnected_items"] = unconnected
@@ -369,6 +297,20 @@ def _judge(kct: dict[str, Any], cli: dict[str, Any]) -> tuple[str, list[str]]:
     if failed:
         return "fail", failed + unfinished
     return ("incomplete", unfinished) if unfinished else ("pass", [])
+
+
+def _scope_note(kct: dict[str, Any], cli: dict[str, Any]) -> str:
+    """What the engines that gave a result read and did, and nothing more."""
+    notes = ["The engines are given a private copy of the files saved on disk."]
+    if cli["ran"]:
+        notes.append(
+            "kicad-cli refilled the zones in memory without saving. Violations excluded in "
+            "KiCad are not counted by it, and the checks in its ignored_checks are turned off "
+            "in the project."
+        )
+    if kct["ran"]:
+        notes.append("kct read the zone fills as saved.")
+    return " ".join(notes)
 
 
 # -- the tool ------------------------------------------------------------------
@@ -440,24 +382,31 @@ def signoff_check(
 
         run = runner or default_runner
         failure: dict[str, Any] | None = None
-        with _RUN_LOCK:
+        with tempfile.TemporaryDirectory(prefix="openkonnect-signoff-") as tmp:
+            project = ProjectCopy(board_path, sha256, tmp)
+            try:
+                kct_block = _run_kct(project.board, sha256, profile, run, kct)
+            except OpenKonnectError as err:
+                if err.code is ErrorCode.INVALID_ARGUMENT:
+                    raise  # no such profile: nothing to give a verdict on
+                kct_block, failure = _did_not_run(err), err.to_dict()
+            try:
+                cli_block = _run_kicad_cli(project.board, run, kicad_cli)
+            except OpenKonnectError as err:
+                cli_block = _did_not_run(err)
+                if err.code is not ErrorCode.KICAD_CLI_MISSING:
+                    failure = failure or err.to_dict()
             _require_unchanged(board_path, sha256)
-            with _local_settings_kept(board_path) as local_settings:
-                try:
-                    kct_block = _run_kct(board_path, sha256, profile, run, kct)
-                except OpenKonnectError as err:
-                    if err.code is ErrorCode.INVALID_ARGUMENT:
-                        raise  # no such profile: nothing to give a verdict on
-                    kct_block, failure = _did_not_run(err), err.to_dict()
-                try:
-                    cli_block = _run_kicad_cli(board_path, run, kicad_cli)
-                except OpenKonnectError as err:
-                    cli_block = _did_not_run(err)
-                    if err.code is not ErrorCode.KICAD_CLI_MISSING:
-                        failure = failure or err.to_dict()
-            _require_unchanged(board_path, sha256)
+            kct_block = project.original_paths(kct_block)
+            cli_block = project.original_paths(cli_block)
+            failure = project.original_paths(failure)
 
         verdict, reasons = _judge(kct_block, cli_block)
+        if project.not_copied:
+            verdict = "incomplete" if verdict == "pass" else verdict
+            reasons.append(
+                f"Project files could not be copied for the check: {project.not_copied[:5]}."
+            )
         schematic = kct_block.pop("schematic", None)
         body = {
             "verdict": verdict,
@@ -472,8 +421,7 @@ def signoff_check(
             },
             "engines": {"kct": kct_block, "kicad_cli": cli_block},
             "schematic": {"saved_state": "unverified", "note": _SCHEMATIC_NOTE, "read": schematic},
-            "local_settings": local_settings,
-            "scope_note": _SCOPE_NOTE,
+            "scope_note": _scope_note(kct_block, cli_block),
         }
     except OpenKonnectError as err:
         return done({}, err.to_dict())

@@ -17,6 +17,7 @@ from mcp.shared.memory import create_connected_server_and_client_session
 from openkonnect.board_state import file_state
 from openkonnect.kct import CommandResult, default_runner
 from openkonnect.server import build_server
+from openkonnect.tools import project_copy
 from openkonnect.tools import signoff_check as S
 from openkonnect.tools.signoff_check import signoff_check
 
@@ -283,9 +284,11 @@ def test_neither_engine_is_told_to_write_the_board(project):
     engines = Engines()
     check(ref, engines, mfr="pcbway")
 
-    assert engines.argv["kct"] == [KCT, "check", ref.path, "--format", "json", "--mfr=pcbway"]
     cli = engines.argv["cli"]
-    assert cli[:4] == [CLI, "pcb", "drc", "--refill-zones"] and cli[-1] == ref.path
+    board = cli[-1]
+    assert board != ref.path and Path(board).name == "demo.kicad_pcb"
+    assert engines.argv["kct"] == [KCT, "check", board, "--format", "json", "--mfr=pcbway"]
+    assert cli[:4] == [CLI, "pcb", "drc", "--refill-zones"]
     assert "--save-board" not in cli
     assert Path(cli[cli.index("-o") + 1]).parent != d
     assert not Path(cli[cli.index("-o") + 1]).parent.exists()
@@ -493,48 +496,151 @@ def test_both_engines_failing_reports_both(project):
     assert r["engines"]["kicad_cli"]["error"]["code"] == "kicad_cli_failed"
 
 
-# -- the .kicad_prl the engines write ----------------------------------------------
+# -- the engines run on a private copy ----------------------------------------------
 
 
-def writes_prl(d: Path, result):
-    def run(argv):
-        (d / "demo.kicad_prl").write_text("rewritten by the engine")
-        return result
+def seen_board(engines: Engines) -> tuple[Path, Path]:
+    return Path(engines.argv["kct"][2]), Path(engines.argv["cli"][-1])
 
-    return run
+
+def test_both_engines_read_the_saved_bytes_when_the_source_changes_and_back(project):
+    ref = project[1]
+    read: list[str] = []
+
+    def change_and_restore(argv):
+        Path(ref.path).write_text(EDITED_TEXT)
+        read.append(Path(argv[-1]).read_text())
+        Path(ref.path).write_text(FILE_TEXT)
+        return cli_report()
+
+    r = check(ref, Engines(cli=change_and_restore))
+
+    assert r["ok"], r
+    assert read == [FILE_TEXT]
 
 
 @pytest.mark.parametrize("result", [cli_report(), _CRASH, TIMED_OUT], ids=["ok", "crash", "slow"])
-def test_an_existing_prl_is_put_back(project, result):
+def test_engine_writes_stay_in_the_copy(project, result):
     d, ref = project
     (d / "demo.kicad_prl").write_text("the user's settings")
-    before = file_state(str(d / "demo.kicad_prl"))
-    r = check(ref, Engines(cli=writes_prl(d, result)))
+    neighbour = d.parent / "other"
+    neighbour.mkdir()
+    (neighbour / "other.kicad_pro").write_text("{}")
 
-    assert file_state(str(d / "demo.kicad_prl")) == before
-    assert r["local_settings"]["restored"] == [str(d / "demo.kicad_prl")]
+    def run(argv):
+        Path(argv[-1]).with_suffix(".kicad_prl").write_text("rewritten by the engine")
+        # A neighbouring project saves its settings during the check.
+        (neighbour / "other.kicad_prl").write_text("saved meanwhile")
+        return result
+
+    check(ref, Engines(cli=run))
+
+    assert (d / "demo.kicad_prl").read_text() == "the user's settings"
+    assert (neighbour / "other.kicad_prl").read_text() == "saved meanwhile"
 
 
-def test_a_new_prl_is_removed(project):
+def test_the_copy_holds_the_project_and_is_removed(project):
     d, ref = project
-    r = check(ref, Engines(cli=writes_prl(d, cli_report())))
-    assert not (d / "demo.kicad_prl").exists()
-    assert r["local_settings"] == {
-        "restored": [],
-        "removed": [str(d / "demo.kicad_prl")],
-        "not_restored": [],
-    }
+    parent = d.parent
+    (parent / "project.kct").write_text("kct")
+    (parent / "schematics" / "sheets").mkdir(parents=True)
+    (parent / "schematics" / "main.kicad_sch").write_text("sch")
+    (parent / "manufacturing").mkdir()
+    (parent / "manufacturing" / "gerbers.zip").write_bytes(b"zip")
+    for name in ("demo.kicad_dru", "demo.net_class_map.json"):
+        (d / name).write_text(name)
+    found: set[str] = set()
+
+    def look(argv):
+        root = Path(argv[-1]).parent.parent
+        found.update(p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file())
+        return cli_report()
+
+    engines = Engines(cli=look)
+    check(ref, engines)
+
+    assert {
+        "project.kct",
+        "schematics/main.kicad_sch",
+        "manufacturing/gerbers.zip",
+        "proj/demo.kicad_pcb",
+        "proj/demo.kicad_dru",
+        "proj/demo.net_class_map.json",
+    } <= found
+    kct_board, cli_board = seen_board(engines)
+    assert kct_board == cli_board != Path(ref.path)
+    assert not kct_board.exists()
 
 
-def test_a_prl_of_no_project_is_left_alone(project):
+def test_the_parent_is_not_copied_without_a_project_file(project):
+    d, ref = project
+    (d.parent / "elsewhere").mkdir()
+    (d.parent / "elsewhere" / "x.kicad_sch").write_text("sch")
+    found: list[bool] = []
+
+    def look(argv):
+        found.append((Path(argv[-1]).parent.parent / "elsewhere").exists())
+        return cli_report()
+
+    check(ref, Engines(cli=look))
+    assert found == [False]
+
+
+def test_a_sheet_beside_the_project_directory_is_copied(project):
+    d, ref = project
+    (d.parent / "shared").mkdir()
+    (d.parent / "shared" / "psu.kicad_sch").write_text("sheet")
+    (d / "demo.kicad_sch").write_text('(property "Sheetfile" "../shared/psu.kicad_sch")')
+    found: list[bool] = []
+
+    def look(argv):
+        found.append((Path(argv[-1]).parent.parent / "shared" / "psu.kicad_sch").is_file())
+        return cli_report()
+
+    r = check(ref, Engines(cli=look))
+    assert found == [True] and r["verdict"] == "pass", r
+
+
+def test_a_sheet_that_cannot_be_copied_is_never_a_pass(tmp_path):
+    d = tmp_path / "a" / "proj"
+    d.mkdir(parents=True)
+    ref = board_on_disk(d, FILE_TEXT)
+    (tmp_path / "far.kicad_sch").write_text("sheet")
+    (d / "demo.kicad_sch").write_text('(property "Sheetfile" "../../far.kicad_sch")')
+
+    r = check(ref)
+
+    assert r["verdict"] == "incomplete", r
+    assert any("far.kicad_sch" in reason for reason in r["reasons"])
+
+
+def test_reported_paths_are_the_users(project):
     d, ref = project
 
     def run(argv):
-        (d / "other.kicad_prl").write_text("someone else's")
-        return cli_report()
+        return kct_report(argv[2], project_rules=[argv[2]])
 
-    check(ref, Engines(cli=run))
-    assert (d / "other.kicad_prl").exists()
+    def kct(argv, timeout_s, cwd):
+        if argv[1] == "check":
+            return CommandResult(0, json.dumps(run(argv)), "")
+        return Engines()(argv, timeout_s, cwd)
+
+    r = check(ref, kct)
+    assert r["engines"]["kct"]["project_rules"] == [ref.path]
+
+
+def test_a_project_too_large_to_copy_is_an_error(project, monkeypatch):
+    monkeypatch.setattr(project_copy, "MAX_FILES", 0)
+    r = check(project[1], never_runs)
+    assert r["error"]["code"] == "kicad_tools_failed", r
+    assert "verdict" not in r
+
+
+def test_the_scope_note_claims_only_what_ran(project, monkeypatch):
+    assert "refilled" in check(project[1])["scope_note"]
+    assert "refilled" not in check(project[1], Engines(cli=TIMED_OUT))["scope_note"]
+    monkeypatch.setattr(S, "find_kicad_cli", lambda: None)
+    assert "refilled" not in check(project[1], kicad_cli=None)["scope_note"]
 
 
 # -- the installed engines -----------------------------------------------------------

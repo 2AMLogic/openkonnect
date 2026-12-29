@@ -1,6 +1,6 @@
 """SES-11 ``snapshot_board``: capture the open board to a file without saving it.
 
-Three parts, so that SES-12, LAY-18 and REV-01 can reuse the first two:
+Three parts, so that SES-12, LAY-18, REV-01 and REV-04 can reuse the first two:
 
 * :func:`capture_board` reads the editor's native-format text (unsaved changes
   included) and compares it with the saved file. It runs inside
@@ -254,6 +254,25 @@ def write_snapshot(capture: BoardCapture, output_dir: str | None = None) -> Snap
         copied=copied,
         missing=missing,
     )
+
+
+def write_temporary_snapshot(capture: BoardCapture, directory: str) -> Snapshot:
+    """:func:`write_snapshot` into a temporary directory the caller made.
+
+    For tools with no ``output_dir`` argument (REV-01, REV-04), so a failed
+    write is ``internal_error`` rather than the caller's bad argument.
+    """
+    try:
+        return write_snapshot(capture, directory)
+    except OpenKonnectError as err:
+        if err.code is not ErrorCode.INVALID_ARGUMENT:
+            raise
+        # write_snapshot blames output_dir, which is not an argument here.
+        raise OpenKonnectError(
+            ErrorCode.INTERNAL,
+            "The snapshot could not be written to a temporary directory. See details.",
+            details={"exception": err.details.get("exception")},
+        ) from None
 
 
 def _load_check(snapshot: Snapshot, runner: Runner, kct: str | None) -> dict[str, Any]:

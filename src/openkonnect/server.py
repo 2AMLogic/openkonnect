@@ -12,10 +12,11 @@ Selection and findings (#5): ``get_selection`` (SES-08, read-only) and
 ``design_rules`` (LAY-09), read-only, from the saved project files.
 ``snapshot_board`` (SES-11) writes new files only: the editor and the saved
 board are untouched. ``compare_with_disk`` (SES-12) and ``render_board``
-(LAY-18) are read-only: they remove the temporary files they use, as does
-``quick_check`` (REV-01), design-rule findings for the open board.
-``signoff_check`` (REV-02) saves as SES-04 does, then checks the saved board with
-``kct`` and ``kicad-cli`` without changing it.
+(LAY-18) are read-only: they remove the temporary files they use, as do
+``quick_check`` (REV-01), design-rule findings for the open board, and
+``mistake_scan`` (REV-04), its common design mistakes.
+``signoff_check`` (REV-02) saves as SES-04 does, then checks a private copy of the
+saved project with ``kct`` and ``kicad-cli``.
 """
 
 from __future__ import annotations
@@ -44,6 +45,7 @@ from .tools import list_footprints as list_footprints_mod
 from .tools import list_instances as list_instances_mod
 from .tools import list_nets as list_nets_mod
 from .tools import list_zones as list_zones_mod
+from .tools import mistake_scan as mistake_scan_mod
 from .tools import quick_check as quick_check_mod
 from .tools import render_board as render_mod
 from .tools import run_kct_handoff as handoff_mod
@@ -124,7 +126,8 @@ _RenderFormat = Annotated[
 ]
 
 
-#: ``quick_check``'s ``only``, passed through for the same reason.
+#: ``quick_check``'s ``only`` and ``mistake_scan``'s ``categories``, passed through
+#: for the same reason.
 _CheckNames = Annotated[
     Any,
     WithJsonSchema({"anyOf": [{"type": "array", "items": {"type": "string"}}, {"type": "null"}]}),
@@ -329,6 +332,16 @@ def build_server(session: Session | None = None) -> FastMCP:
         # engine by its own timeout with the session lock free.
         payload = await anyio.to_thread.run_sync(
             lambda: signoff_mod.signoff_check(session, mfr, allow_save),
+            abandon_on_cancel=True,
+        )
+        return _to_result(payload)
+
+    @tool(mistake_scan_mod.DESCRIPTION, _READ_ONLY)
+    async def mistake_scan(categories: _CheckNames = None) -> CallToolResult:
+        # Not wrapped in run_tool: the capture is bounded by it inside, and
+        # kct detect-mistakes by its own timeout with the session lock free.
+        payload = await anyio.to_thread.run_sync(
+            lambda: mistake_scan_mod.mistake_scan(session, categories),
             abandon_on_cancel=True,
         )
         return _to_result(payload)
