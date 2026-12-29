@@ -11,6 +11,7 @@ and executes ``openkonnect``'s live tool functions against a deterministic
 from __future__ import annotations
 
 import argparse
+import hashlib
 import html
 import json
 import math
@@ -74,6 +75,9 @@ from openkonnect.tools import (  # noqa: E402
 )
 from openkonnect.tools import (  # noqa: E402
     list_zones as list_zones_mod,
+)
+from openkonnect.tools import (  # noqa: E402
+    quick_check as quick_check_mod,
 )
 from openkonnect.tools import (  # noqa: E402
     render_board as render_mod,
@@ -1440,6 +1444,54 @@ def _render_runner(argv: list[str], _timeout: float, _cwd: str | None) -> Comman
     return CommandResult(0, json.dumps({"success": True, "layers_rendered": layers}), "")
 
 
+def _check_runner(argv: list[str], _timeout: float, _cwd: str | None) -> CommandResult:
+    """``kct check`` for the trace: a short report for the snapshot it was given."""
+
+    def finding(severity: str, rule: str, message: str, refs: list[str], net: str) -> dict:
+        return {
+            "schema_version": 1,
+            "rule_id": rule,
+            "severity": severity,
+            "message": message,
+            "refs": refs,
+            "pads": [],
+            "nets": [net],
+            "point": None,
+            "bbox": None,
+            "layer": None,
+            "waived": False,
+        }
+
+    unchecked = {"state": "skipped", "reason": "no_net_class_map"}
+    report = {
+        "schema_version": 1,
+        "pcb_sha256": hashlib.sha256(Path(argv[2]).read_bytes()).hexdigest(),
+        "manufacturer": "jlcpcb",
+        "verdict": "fail",
+        "summary": {"errors": 1, "warnings": 0},
+        "coverage": {
+            "clearance": {"state": "checked", "reason": None},
+            "connectivity": {"state": "checked", "reason": None},
+            "match_group_length_skew": unchecked,
+        },
+        "meta_checks": {
+            "erc": {"status": "NOT RUN", "detail": "no schematic discovered next to PCB"},
+            "lvs": {"status": "NOT RUN", "detail": "no schematic discovered; cannot compare"},
+            "manifest": {"status": "NOT RUN", "detail": "no manufacturing bundle"},
+        },
+        "findings": [
+            finding(
+                "error",
+                "connectivity",
+                "Net '/CAN_H' is partially routed",
+                ["U4", "J2"],
+                "/CAN_H",
+            )
+        ],
+    }
+    return CommandResult(2, json.dumps(report), "")
+
+
 # -- 3. Generate All 5 Realistic Multi-Step Live-Session Traces --------------
 
 
@@ -1533,17 +1585,23 @@ def generate_traces(model: dict[str, Any]) -> list[dict[str, Any]]:
             elapsed_ms=2400.0,
         )
         t1_s9["snapshot"]["time"] = "2026-12-25T12:00:00.000+00:00"
+        t1_s10 = _run_normalized(
+            quick_check_mod.quick_check(session, runner=_check_runner, kct="/usr/local/bin/kct"),
+            tmp_dir,
+            elapsed_ms=1800.0,
+        )
+        t1_s10["snapshot"]["time"] = "2026-12-25T12:00:00.000+00:00"
 
         trace_1 = {
             "id": "trace-01-overview",
             "index_label": (
                 "01 · SES-01 / LAY-01 / LAY-08 / LAY-07 / SES-11 / LAY-09 / "
-                "SES-16 / SES-12 / LAY-18"
+                "SES-16 / SES-12 / LAY-18 / REV-01"
             ),
             "name": "Session & 4L Board Overview",
             "short_desc": (
                 "Probe the IPC socket, live 4L summary, outline, stackup, snapshot, rules, view, "
-                "compare, render."
+                "compare, render, check."
             ),
             "steps": [
                 {
@@ -1861,6 +1919,39 @@ def generate_traces(model: dict[str, Any]) -> list[dict[str, Any]]:
                         "show_airwires": False,
                         "highlight_outline": False,
                         "dirty_badge": {"tone": "cyan", "label": "rendered, not saved"},
+                    },
+                },
+                {
+                    "step_num": 10,
+                    "label": "quick_check",
+                    "tool": "quick_check",
+                    "spec_id": "REV-01",
+                    "ipc_badge": {"state": "ready", "text": "IPC: REACHABLE · KiCad 10.0.7"},
+                    "narrative": (
+                        "Asks whether the board in the editor breaks a design rule. kct check "
+                        "runs on a temporary snapshot; its findings can go to show_findings."
+                    ),
+                    "request": {
+                        "method": "tools/call",
+                        "params": {"name": "quick_check", "arguments": {}},
+                    },
+                    "response": t1_s10,
+                    "protocol_notes": [
+                        {
+                            "title": "Feedback, Not Sign-Off",
+                            "contract": "REV-01 / C-5",
+                            "body": (
+                                "Every result has signoff: false. Checks that did not run, such "
+                                "as ERC and LVS on a snapshot, are listed in not_run."
+                            ),
+                        },
+                    ],
+                    "canvas_state": {
+                        "ipc_mode": "reachable",
+                        "routed_can": False,
+                        "show_airwires": False,
+                        "highlight_outline": False,
+                        "dirty_badge": {"tone": "cyan", "label": "signoff: false"},
                     },
                 },
             ],

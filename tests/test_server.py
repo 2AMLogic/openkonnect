@@ -39,6 +39,7 @@ def test_tool_list():
         "list_instances",
         "list_nets",
         "list_zones",
+        "quick_check",
         "render_board",
         "run_kct_handoff",
         "save_before_external_write",
@@ -63,6 +64,7 @@ def test_tool_list():
         "list_instances",
         "list_nets",
         "list_zones",
+        "quick_check",
         "render_board",
         "view_state",
     ):
