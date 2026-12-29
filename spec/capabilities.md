@@ -1695,6 +1695,24 @@ made live.
 - **Outputs:** kicad-tools' itemised estimate, with its stated assumptions.
 - **Failure modes:** `kicad_tools_failed`.
 - **Sources:** P-T7.
+- **Status:** **partly built.** Caller-supplied assembly options are
+  **pending**: kicad-tools 0.39.0 offers none.
+- **As built** (kicad-tools 0.39.0): the inputs are `quantity` (a positive
+  integer, default 10), `mfr` (a manufacturer name `kct estimate cost` accepts,
+  default `jlcpcb`) and `online_pricing` (default false; true allows LCSC
+  lookup). Assembly details are inferred from the PCB, and any other argument,
+  an assembly option included, is `invalid_argument`. The result has
+  `quote: false`, `source: "snapshot"`, the snapshot ID and hash, `quantity`,
+  `manufacturer` (the one used and `own_pricing_table`), `currency`, `totals`,
+  the `pcb`, `components` (with its items) and `assembly` breakdowns,
+  `cost_drivers`, `optimization_suggestions`, `pricing` (the setting, the count
+  of each per-item source and the parts whose lookup could not be made) and
+  `assumptions`, which openkonnect states because kicad-tools' report has
+  none: the schematic is not read, and DNP and exclude-from-BOM attributes are
+  not honoured. A source of `lcsc` may come from kicad-tools' cache, and
+  fetching needs kicad-tools' optional `parts` extra, which openkonnect does
+  not install. A failed, unreadable or incomplete run is `kicad_tools_failed`;
+  one that does not finish is `timeout`.
 
 ### MFG-05 `panelize`
 - **Class:** file-level · **kicad-tools:** already in kicad-tools (`kct
