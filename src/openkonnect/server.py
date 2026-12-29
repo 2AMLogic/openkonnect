@@ -26,7 +26,7 @@ from typing import Annotated, Any, Literal
 import anyio
 from mcp.server.fastmcp import FastMCP
 from mcp.types import CallToolResult, ImageContent, TextContent, ToolAnnotations
-from pydantic import WithJsonSchema
+from pydantic import BeforeValidator, WithJsonSchema
 
 from . import __version__
 from .session import Session
@@ -125,6 +125,15 @@ _RenderFormat = Annotated[
 _CheckNames = Annotated[
     Any,
     WithJsonSchema({"anyOf": [{"type": "array", "items": {"type": "string"}}, {"type": "null"}]}),
+]
+
+#: ``quick_check``'s ``mfr``. FastMCP JSON-decodes a string argument unless its
+#: type is exactly ``str``, which would turn the profile name "null" into "no
+#: profile". JSON null becomes "", which the tool reads as absent.
+_ProfileName = Annotated[
+    str,
+    BeforeValidator(lambda v: "" if v is None else v),
+    WithJsonSchema({"anyOf": [{"type": "string"}, {"type": "null"}]}),
 ]
 
 
@@ -301,7 +310,7 @@ def build_server(session: Session | None = None) -> FastMCP:
         return _to_result(payload)
 
     @tool(quick_check_mod.DESCRIPTION, _READ_ONLY)
-    async def quick_check(mfr: str | None = None, only: _CheckNames = None) -> CallToolResult:
+    async def quick_check(mfr: _ProfileName = "", only: _CheckNames = None) -> CallToolResult:
         # Not wrapped in run_tool: the capture is bounded by it inside, and
         # kct check by its own timeout with the session lock free.
         payload = await anyio.to_thread.run_sync(

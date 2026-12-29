@@ -72,6 +72,9 @@ _AVAILABLE = re.compile(r"^Available: (.+)$", re.M)
 _UNKNOWN_MFR = re.compile(r"argument --mfr/-m: invalid choice: .*?\(choose from (.+)\)")
 _SEVERITY_ORDER = {"error": 0, "warning": 1, "info": 2}
 _OUTPUT_TAIL = 2000
+#: The ``meta_checks`` entries that are sub-checks, and the statuses they report.
+_META_CHECKS = ("drc", "erc", "lvs", "manifest")
+_META_STATUSES = ("PASSED", "FAILED", "NOT RUN")
 
 
 def parse_only(only: Any) -> list[str] | None:
@@ -130,8 +133,13 @@ def _not_run(document: dict[str, Any]) -> tuple[list[str], list[dict[str, Any]]]
             ran.append(name)
         else:
             not_run.append({"check": name, "state": entry["state"], "reason": entry.get("reason")})
+    meta = document["meta_checks"]
+    # A known sub-check with an unreadable status would drop out of not_run.
+    for name in _META_CHECKS:
+        if meta[name]["status"] not in _META_STATUSES:
+            raise ValueError(f"meta_checks.{name} status {meta[name]['status']!r}")
     # Ignore informational entries such as "schematic", which have no check status.
-    for name, entry in document["meta_checks"].items():
+    for name, entry in meta.items():
         if isinstance(entry, dict) and entry.get("status") == "NOT RUN":
             not_run.append({"check": name, "state": "not_run", "reason": entry.get("detail")})
     return ran, not_run
@@ -156,7 +164,7 @@ def _read_report(res: CommandResult, snapshot: Snapshot) -> dict[str, Any]:
             raise ValueError("pcb_sha256 is not the snapshot's")
         found = document["findings"]
         if not isinstance(found, list) or not all(
-            isinstance(f, dict) and isinstance(f.get("severity"), str) for f in found
+            F.is_finding(f) and isinstance(f.get("severity"), str) for f in found
         ):
             raise ValueError("findings is not a list of findings")
         if not found and (document["summary"]["errors"] or document["summary"]["warnings"]):

@@ -114,6 +114,14 @@ def check_and_verify_coverage(ref, *, only=None):
     return r
 
 
+def meta_checks(**changes) -> dict:
+    """``meta_checks`` with every sub-check passed, then ``changes``."""
+    passed = {
+        name: {"status": "PASSED", "detail": ""} for name in ("drc", "erc", "lvs", "manifest")
+    }
+    return {**passed, "overall": "PASSED", "schematic_missing": False, **changes}
+
+
 def report(argv, **changes) -> dict:
     """A minimal readable ``kct check`` report for the snapshot named in ``argv``."""
     document = {
@@ -123,7 +131,7 @@ def report(argv, **changes) -> dict:
         "verdict": "incomplete",
         "summary": {"errors": 0, "warnings": 0},
         "coverage": {"clearance": {"state": "checked", "reason": None}},
-        "meta_checks": {"overall": "INCOMPLETE", "schematic_missing": True},
+        "meta_checks": meta_checks(),
         "findings": [],
     }
     document.update(changes)
@@ -141,7 +149,9 @@ def stub(returncode: int = 2, stdout: str | None = None, stderr: str = "", **cha
 
 
 def finding(rule: str, severity: str, waived: bool = False) -> dict:
-    return {"schema_version": 1, "rule_id": rule, "severity": severity, "waived": waived}
+    locators = dict.fromkeys(("refs", "pads", "nets", "point", "bbox", "layer"))
+    row = {"schema_version": 1, "rule_id": rule, "severity": severity, "waived": waived}
+    return {**row, **locators}
 
 
 # -- findings from the live board ----------------------------------------------
@@ -185,11 +195,11 @@ def test_checks_that_did_not_run_are_listed_with_their_reason(project):
 
 
 def test_meta_checks_ignore_metadata_without_a_status(project):
-    meta_checks = {
-        "schematic": {"path": None, "source": None},
-        "erc": {"status": "NOT RUN", "detail": "no schematic discovered next to PCB"},
-    }
-    r = check(project[1], runner=stub(verdict="pass", meta_checks=meta_checks))
+    meta = meta_checks(
+        schematic={"path": None, "source": None},
+        erc={"status": "NOT RUN", "detail": "no schematic discovered next to PCB"},
+    )
+    r = check(project[1], runner=stub(verdict="pass", meta_checks=meta))
 
     assert r["ok"], r
     assert r["checks_run"] == ["clearance"]
@@ -332,10 +342,41 @@ def assert_no_result(r, code: str = "kicad_tools_failed"):
         stub(2, coverage={}),
         stub(2, coverage={"clearance": "checked"}),
         stub(2, meta_checks=None),
+        stub(2, meta_checks=meta_checks(erc={"detail": "no schematic discovered"})),
+        stub(2, meta_checks=meta_checks(erc={"status": "SKIPPED?"})),
+        stub(2, meta_checks=meta_checks(erc="NOT RUN")),
+        stub(2, meta_checks={"overall": "PASSED"}),
     ],
 )
 def test_a_crash_or_unreadable_output_is_an_error_not_an_empty_list(project, runner):
     assert_no_result(check(project[1], runner=runner))
+
+
+@pytest.mark.parametrize("field", ["schema_version", "pads", "layer"])
+def test_a_finding_show_findings_cannot_read_is_an_error(project, field):
+    bad = finding("e", "error")
+    del bad[field]
+    # Last and least severe, so it would be truncated out of the listed rows.
+    found = [finding("e", "error")] * Q.MAX_FINDINGS + [{**bad, "severity": "info"}]
+    assert_no_result(check(project[1], runner=stub(findings=found)))
+
+
+@pytest.mark.parametrize("mfr", ["null", '{"a": 1}', None])
+def test_mfr_reaches_the_tool_as_sent_through_mcp(project, mfr):
+    async def go():
+        server = build_server(make_session(SyncFake(project[1])))
+        async with create_connected_server_and_client_session(server._mcp_server) as client:
+            return await client.call_tool("quick_check", {"mfr": mfr, "only": ["clearance"]})
+
+    result = anyio.run(go)
+    r = result.structuredContent
+    if mfr is None:
+        assert not result.isError, r
+        assert r["manufacturer"]["requested"] is None
+    else:
+        assert result.isError
+        assert r["error"]["code"] == "invalid_argument", r
+        assert "jlcpcb" in r["error"]["details"]["allowed"]
 
 
 def test_timeout(project):
