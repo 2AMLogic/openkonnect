@@ -251,6 +251,7 @@ def test_unsaved_board_status_always_answers_with_no_path():
         "placement_report",
         "quick_check",
         "mistake_scan",
+        "fab_cost_estimate",
         "render_board",
     ):
         assert caps[tool]["supported"] is False

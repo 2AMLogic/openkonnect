@@ -48,7 +48,8 @@ def _reference(footprint: list) -> str | None:
 
 def reference_counts(board: list) -> Counter[str]:
     """How many footprints carry each ref."""
-    return Counter(ref for fp in _children(board, "footprint") if (ref := _reference(fp)))
+    refs = (_reference(fp) for fp in _children(board, "footprint"))
+    return Counter(ref for ref in refs if ref is not None)
 
 
 def _on_edge(node: list) -> bool:

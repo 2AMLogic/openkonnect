@@ -1,6 +1,6 @@
 """SES-11 ``snapshot_board``: capture the open board to a file without saving it.
 
-Three parts, so that SES-12, LAY-18, REV-01 and REV-04 can reuse the first two:
+Three parts, so that SES-12, LAY-18, REV-01, REV-04 and MFG-04 can reuse the first two:
 
 * :func:`capture_board` reads the editor's native-format text (unsaved changes
   included) and compares it with the saved file. It runs inside
@@ -260,7 +260,7 @@ def write_snapshot(capture: BoardCapture, output_dir: str | None = None) -> Snap
 def write_temporary_snapshot(capture: BoardCapture, directory: str) -> Snapshot:
     """:func:`write_snapshot` into a temporary directory the caller made.
 
-    For tools with no ``output_dir`` argument (REV-01, REV-04), so a failed
+    For tools with no ``output_dir`` argument (REV-01, REV-04, MFG-04), so a failed
     write is ``internal_error`` rather than the caller's bad argument.
     """
     try:

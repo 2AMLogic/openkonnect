@@ -12,8 +12,8 @@ from .. import errors as E
 from ..errors import ErrorCode, OpenKonnectError
 from ..kct import Runner, default_runner, find_kct
 from ..session import Session
-from . import findings as F
 from .common import open_boards_or_fail, str_list
+from .mistake_scan import parse_report
 from .placement_board import is_single_rectangle, parse_board, reference_counts
 from .snapshot_board import Snapshot, capture_board, temporary_snapshot
 
@@ -24,12 +24,16 @@ DESCRIPTION = (
     "(selected footprints, pad owners and selected nets), or a list of footprint refs. "
     "Problems and total follow the scope. The optimizer score covers the whole board and "
     "is null if optimization fails. The verdict is 'fail' for any problem in scope or an "
-    "infeasible score in board scope. Otherwise it is 'incomplete' if any checks are missing "
+    "infeasible score in board scope. If the outline is not a single rectangle, board-edge "
+    "findings are listed in unverified instead, outside total and the verdict, and the score "
+    "counts only for component overlap or DRC. The score is null if any footprints share a "
+    "ref. Otherwise it is 'incomplete' if any checks are missing "
     "or 'pass' if all checks ran. "
     "not_run explains coverage gaps, including a missing schematic and an outline that is "
     "missing or not a single rectangle. A ref shared by several footprints is rejected."
 )
 
+_BYPASS_CATEGORY = "bypass_capacitor"
 _BYPASS_RULE = "mistake.bypass_cap_distance"
 _EDGE_TYPES = {"off_board", "edge_clearance", "edge_connector_placement"}
 
@@ -48,15 +52,17 @@ def _capture(session: Session, scope: Any) -> dict[str, Any]:
     board = open_boards_or_fail(session)[0]
     capture = capture_board(session, board)
     parsed = parse_board(capture.text)
+    counts = reference_counts(parsed)
     gaps = []
-    if not is_single_rectangle(parsed):
+    outline_verified = is_single_rectangle(parsed)
+    if not outline_verified:
         gaps.append(
             {
                 "check": "board containment",
                 "reason": "kicad-tools checks footprints against the outline's bounding box, "
                 "which is exact only for a single rectangle of Edge.Cuts. This outline is "
                 "missing, open or another shape, so off-board and edge-clearance problems "
-                "may be missed.",
+                "may be missed, and any that are reported are listed in unverified.",
             }
         )
     if kind == "selection":
@@ -77,7 +83,6 @@ def _capture(session: Session, scope: Any) -> dict[str, Any]:
                 {"check": "scope", "reason": "Some selected items could not be identified."}
             )
     if kind != "board":
-        counts = reference_counts(parsed)
         missing = sorted(ref for ref in refs if not counts[ref])
         if missing:
             raise E.not_found(
@@ -100,6 +105,9 @@ def _capture(session: Session, scope: Any) -> dict[str, Any]:
         "capture": capture,
         "scope": {"kind": kind, "refs": sorted(refs), "nets": sorted(nets)},
         "not_run": gaps,
+        "outline_verified": outline_verified,
+        # Across the whole board: the optimizer scores every footprint in every scope.
+        "shared_refs": sorted(ref for ref, n in counts.items() if n > 1),
     }
 
 
@@ -149,16 +157,11 @@ def _score(doc: Any, code: int) -> dict:
 
 
 def _bypass(doc: Any, code: int) -> tuple[list[dict], list[dict]]:
-    """Read the versioned findings and coverage for the requested kct category."""
-    if doc["schema_version"] != F.SUPPORTED_SCHEMA_VERSION:
-        raise ValueError(f"unknown finding schema {doc['schema_version']!r}")
-    rows = doc["findings"]
-    count = sum(doc["summary"][key] for key in ("errors", "warnings", "info", "waived"))
-    if not isinstance(rows, list) or len(rows) != count:
-        raise ValueError("finding count differs from the detect-mistakes summary")
+    """Read the report with REV-04's reader, then apply the rule and attribution checks."""
+    rows, coverage, complete = parse_report(doc, code, {_BYPASS_CATEGORY: 1})
     problems = []
     for row in rows:
-        if not F.is_finding(row) or row["rule_id"] != _BYPASS_RULE:
+        if row["rule_id"] != _BYPASS_RULE:
             raise ValueError("expected a versioned bypass-capacitor finding")
         if not all(isinstance(row[k], list) for k in ("refs", "nets")):
             raise ValueError("expected lists of refs and nets")
@@ -174,21 +177,24 @@ def _bypass(doc: Any, code: int) -> tuple[list[dict], list[dict]]:
                 "nets": [_text(n) for n in row["nets"]],
             }
         )
-    if code == 1 and not any(p["severity"] == "error" for p in problems):
-        raise ValueError("detect-mistakes exited 1 without reporting an error finding")
-    coverage = doc["coverage"]
-    if len(coverage) != 1 or coverage[0]["rule_id"] != _BYPASS_RULE:
+    (check,) = coverage
+    if check["rule_id"] != _BYPASS_RULE:
         raise ValueError("missing bypass-capacitor distance coverage")
-    check = coverage[0]
     ran = check["status"] == "ran"
-    if doc["coverage_complete"] is not ran:
+    if complete is not ran:
         raise ValueError("inconsistent detect-mistakes coverage")
     gaps = [] if ran else [{"check": _text(check["check_name"]), "reason": _text(check["reason"])}]
     return problems, gaps
 
 
 def _analyze(
-    snapshot: Snapshot, scope: dict, scope_gaps: list, runner: Runner, kct: str | None
+    snapshot: Snapshot,
+    scope: dict,
+    scope_gaps: list,
+    outline_verified: bool,
+    shared_refs: list[str],
+    runner: Runner,
+    kct: str | None,
 ) -> dict:
     failures = []
 
@@ -213,9 +219,22 @@ def _analyze(
             return None
 
     problems = read("placement check", [], _conflicts) or []
-    score = read("optimize-placement", ["--dry-run", "--require-outline"], _score)
-    bypass = read("detect-mistakes", ["--category", "bypass_capacitor"], _bypass)
-    gaps = scope_gaps + failures
+    score, score_gaps = None, []
+    if shared_refs:
+        # The optimizer looks positions up by ref, so it would score footprints on top of
+        # each other.
+        names = ", ".join(ref or "(empty)" for ref in shared_refs)
+        score_gaps.append(
+            {
+                "check": "optimize-placement",
+                "reason": "No score: kicad-tools' optimizer identifies footprints by ref, and "
+                f"more than one footprint has these references: {names}.",
+            }
+        )
+    else:
+        score = read("optimize-placement", ["--dry-run", "--require-outline"], _score)
+    bypass = read("detect-mistakes", ["--category", _BYPASS_CATEGORY], _bypass)
+    gaps = scope_gaps + score_gaps + failures
     if bypass is not None:
         extra, missing = bypass
         problems.extend(extra)
@@ -227,7 +246,17 @@ def _analyze(
         problems = [
             p for p in problems if refs.intersection(p["refs"]) or nets.intersection(p["nets"])
         ]
-    if problems or (whole_board and score is not None and score["feasible"] is False):
+    # Without a verified outline, kct may have tested against the wrong boundary (a cutout,
+    # for example), so what depends on the board edge is not a confirmed failure.
+    unverified = []
+    if not outline_verified:
+        unverified = [p for p in problems if p["type"] in _EDGE_TYPES]
+        problems = [p for p in problems if p["type"] not in _EDGE_TYPES]
+    infeasible = score is not None and score["feasible"] is False
+    if infeasible and not outline_verified:
+        breakdown = score.get("breakdown", {})
+        infeasible = any(breakdown.get(term, 0) > 0 for term in ("overlap", "drc"))
+    if problems or (whole_board and infeasible):
         verdict = "fail"
     elif gaps:
         verdict = "incomplete"
@@ -237,6 +266,7 @@ def _analyze(
         "ok": not failures,
         "problems": problems,
         "total": len(problems),
+        "unverified": unverified,
         "score": score,
         "verdict": verdict,
         "not_run": gaps,
@@ -263,6 +293,8 @@ def placement_report(
     if not result["ok"]:
         return result
     capture = result.pop("capture")
+    outline_verified = result.pop("outline_verified")
+    shared_refs = result.pop("shared_refs")
     try:
         with temporary_snapshot(capture, prefix="openkonnect-placement-") as snap:
             result.update(
@@ -279,7 +311,15 @@ def placement_report(
                 },
             )
             result.update(
-                _analyze(snap, result["scope"], result["not_run"], runner, kct or find_kct())
+                _analyze(
+                    snap,
+                    result["scope"],
+                    result["not_run"],
+                    outline_verified,
+                    shared_refs,
+                    runner,
+                    kct or find_kct(),
+                )
             )
     except (OpenKonnectError, OSError) as exc:
         err = (

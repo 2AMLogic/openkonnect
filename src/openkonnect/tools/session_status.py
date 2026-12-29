@@ -62,6 +62,7 @@ _BOARD_TOOLS = (
     "placement_report",
     "quick_check",
     "mistake_scan",
+    "fab_cost_estimate",
     "render_board",
     "design_rules",
 )
@@ -76,6 +77,7 @@ _FILE_TOOLS = (
     "placement_report",
     "quick_check",
     "mistake_scan",
+    "fab_cost_estimate",
     "render_board",
     "design_rules",
 )
@@ -87,6 +89,7 @@ _KCT_TOOLS = (
     "placement_report",
     "quick_check",
     "mistake_scan",
+    "fab_cost_estimate",
     "render_board",
 )
 

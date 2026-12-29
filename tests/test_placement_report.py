@@ -171,6 +171,7 @@ def commands():
             {
                 "rule_id": rule,
                 "check_name": "BypassCapDistanceCheck",
+                "category": "bypass_capacitor",
                 "reason": None,
                 "status": "ran",
             }
@@ -273,7 +274,8 @@ def test_missing_coverage_cannot_pass(editor):
     assert r["not_run"] == [
         {
             "check": "detect-mistakes",
-            "reason": "Could not read kct output: missing bypass-capacitor distance coverage",
+            "reason": "Could not read kct output: coverage has {} checks, expected "
+            "{'bypass_capacitor': 1}",
         }
     ]
 
@@ -382,3 +384,60 @@ def test_edit_during_selection_read_is_stale(editor, monkeypatch):
     monkeypatch.setattr(editor, "selection", rename_then_read)
     r = placement_report(make_session(editor), "selection", kct="/fake/kct", runner=pytest.fail)
     assert r["error"]["code"] == "stale_input"
+
+
+CIRCLE = '\t(gr_circle (center 120 60) (end 145 60) (layer "Edge.Cuts"))\n'
+CUTOUT = '\t(gr_rect (start 119 66) (end 121 68) (layer "Edge.Cuts"))\n'
+
+
+@pytest.mark.parametrize("scope", ["board", ["R1"]])
+def test_locked_kct_cutout_edge_findings_are_unverified(editor, scope):
+    editor.text = BOARD.replace(RECT, CIRCLE + CUTOUT)
+    r = placement_report(make_session(editor), scope)
+    assert r["ok"], r
+    assert r["problems"] == [] and r["total"] == 0
+    assert "off_board" in {p["type"] for p in r["unverified"]}
+    assert r["verdict"] == "incomplete"
+
+
+def test_locked_kct_overlap_stays_confirmed_with_cutout(editor):
+    editor.text = BOARD.replace(RECT, CIRCLE + CUTOUT).replace("(at 120 60)", "(at 110 60)")
+    r = placement_report(make_session(editor))
+    assert r["ok"], r
+    assert r["total"] and all(p["refs"] == ["R1", "R2"] for p in r["problems"])
+    assert r["unverified"] and r["verdict"] == "fail"
+
+
+@pytest.mark.parametrize(
+    ("breakdown", "verdict"),
+    [({"boundary": 2.0}, "incomplete"), ({"overlap": 3.6}, "fail"), ({"drc": 1.0}, "fail")],
+)
+def test_score_on_unverified_outline(editor, breakdown, verdict):
+    editor.text = BOARD.replace(RECT, CIRCLE)
+    responses = clean_run()
+    score = json.loads(commands()["optimize-placement"].stdout)
+    score["scores"]["current"]["breakdown"] = breakdown
+    responses["optimize-placement"] = result(score)
+    assert scripted(editor, responses=responses)["verdict"] == verdict
+
+
+@pytest.mark.parametrize("scope", ["board", ["R2"]])
+def test_locked_kct_renamed_ref_leaves_no_score(editor, scope):
+    editor.text = DUPLICATE
+    r = placement_report(make_session(editor), scope)
+    assert r["ok"], r
+    assert r["score"] is None and r["total"] == 0 and r["verdict"] == "incomplete"
+    (gap,) = [g for g in r["not_run"] if g["check"] == "optimize-placement"]
+    assert "R1" in gap["reason"]
+
+
+def test_contradictory_category_cannot_pass(editor):
+    responses = clean_run()
+    doc = json.loads(responses["detect-mistakes"].stdout)
+    doc["coverage"][0]["category"] = "connectivity"
+    responses["detect-mistakes"] = result(doc)
+    r = scripted(editor, responses=responses)
+    assert not r["ok"] and r["verdict"] == "incomplete"
+    assert r["score"] is not None
+    (gap,) = r["not_run"]
+    assert gap["check"] == "detect-mistakes" and "connectivity" in gap["reason"]

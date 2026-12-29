@@ -1304,13 +1304,20 @@ transaction.
   owners and the nets on selected items. A ref list matches only named
   footprints, so a finding that names only a net is excluded. The problem list
   and total follow the scope. The dry-run score and its feasibility describe
-  the whole board. If the optimizer fails, `score` is `null`.
+  the whole board. If the optimizer fails, or any footprints on the board share
+  a ref (the optimizer looks positions up by ref), `score` is `null` and
+  `not_run` says why.
   The verdict is `fail` for any problem in scope or an infeasible score when
   `scope` is `"board"`. Otherwise it is `incomplete` if `not_run` lists any gaps
   and `pass` if all checks ran.
   `--require-outline` refuses an inferred boundary. kicad-tools checks
   containment against the outline's bounding box, so any outline other than
-  one rectangle is listed in `not_run`. Refs are resolved on the captured
+  one rectangle is listed in `not_run`. On such an outline kicad-tools may test
+  against the wrong boundary (a cutout, for example), so its off-board,
+  edge-clearance and edge-connector findings are listed in `unverified`,
+  outside `total` and the verdict, and an infeasible score counts only if it
+  has component overlap or DRC. The bypass-capacitor report is read and
+  validated by the same reader as REV-04. Refs are resolved on the captured
   board: a ref shared by several footprints gives `ambiguous_reference`, and a
   selection read from a board that has since changed gives `stale_input`. The bypass-capacitor
   check reports incomplete coverage because SES-11 omits the schematic.
@@ -1713,6 +1720,24 @@ made live.
 - **Outputs:** kicad-tools' itemised estimate, with its stated assumptions.
 - **Failure modes:** `kicad_tools_failed`.
 - **Sources:** P-T7.
+- **Status:** **partly built.** Caller-supplied assembly options are
+  **pending**: kicad-tools 0.39.0 offers none.
+- **As built** (kicad-tools 0.39.0): the inputs are `quantity` (a positive
+  integer, default 10), `mfr` (a manufacturer name `kct estimate cost` accepts,
+  default `jlcpcb`) and `online_pricing` (default false; true allows LCSC
+  lookup). Assembly details are inferred from the PCB, and any other argument,
+  an assembly option included, is `invalid_argument`. The result has
+  `quote: false`, `source: "snapshot"`, the snapshot ID and hash, `quantity`,
+  `manufacturer` (the one used and `own_pricing_table`), `currency`, `totals`,
+  the `pcb`, `components` (with its items) and `assembly` breakdowns,
+  `cost_drivers`, `optimization_suggestions`, `pricing` (the setting, the count
+  of each per-item source and the parts whose lookup could not be made) and
+  `assumptions`, which openkonnect states because kicad-tools' report has
+  none: the schematic is not read, and DNP and exclude-from-BOM attributes are
+  not honoured. A source of `lcsc` may come from kicad-tools' cache, and
+  fetching needs kicad-tools' optional `parts` extra, which openkonnect does
+  not install. A failed, unreadable or incomplete run is `kicad_tools_failed`;
+  one that does not finish is `timeout`.
 
 ### MFG-05 `panelize`
 - **Class:** file-level · **kicad-tools:** already in kicad-tools (`kct
