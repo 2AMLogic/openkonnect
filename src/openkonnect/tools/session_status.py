@@ -59,6 +59,7 @@ _BOARD_TOOLS = (
     "run_kct_handoff",
     "snapshot_board",
     "compare_with_disk",
+    "render_board",
     "design_rules",
 )
 
@@ -69,11 +70,12 @@ _FILE_TOOLS = (
     "run_kct_handoff",
     "snapshot_board",
     "compare_with_disk",
+    "render_board",
     "design_rules",
 )
 
 #: Board tools that run ``kct``.
-_KCT_TOOLS = ("run_kct_handoff", "snapshot_board")
+_KCT_TOOLS = ("run_kct_handoff", "snapshot_board", "render_board")
 
 
 def session_status(session: Session) -> dict[str, Any]:

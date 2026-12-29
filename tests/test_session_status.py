@@ -248,6 +248,7 @@ def test_unsaved_board_status_always_answers_with_no_path():
         "sync_from_disk",
         "run_kct_handoff",
         "snapshot_board",
+        "render_board",
     ):
         assert caps[tool]["supported"] is False
         assert caps[tool]["error_code"] == "no_document"

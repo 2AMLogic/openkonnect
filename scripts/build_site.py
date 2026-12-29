@@ -17,8 +17,10 @@ import math
 import os
 import re
 import shutil
+import struct
 import sys
 import tempfile
+import zlib
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -72,6 +74,9 @@ from openkonnect.tools import (  # noqa: E402
 )
 from openkonnect.tools import (  # noqa: E402
     list_zones as list_zones_mod,
+)
+from openkonnect.tools import (  # noqa: E402
+    render_board as render_mod,
 )
 from openkonnect.tools import (  # noqa: E402
     run_kct_handoff as handoff_mod,
@@ -1414,6 +1419,27 @@ def _write_project_rules(project_dir: Path) -> None:
     )
 
 
+def _blank_png(width: int, height: int) -> bytes:
+    """A complete grayscale PNG, standing in for the renderer's output."""
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        body = kind + data
+        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body))
+
+    header = struct.pack(">IIBBBBB", width, height, 8, 0, 0, 0, 0)
+    pixels = zlib.compress((b"\x00" + b"\x10" * width) * height, 9)
+    return (
+        b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", pixels) + chunk(b"IEND", b"")
+    )
+
+
+def _render_runner(argv: list[str], _timeout: float, _cwd: str | None) -> CommandResult:
+    """``kct screenshot`` for the trace: writes a blank image and reports its layers."""
+    Path(argv[argv.index("-o") + 1]).write_bytes(_blank_png(1568, 980))
+    layers = ["F.Cu", "B.Cu", "Edge.Cuts", "F.SilkS", "B.SilkS", "F.Mask", "B.Mask"]
+    return CommandResult(0, json.dumps({"success": True, "layers_rendered": layers}), "")
+
+
 # -- 3. Generate All 5 Realistic Multi-Step Live-Session Traces --------------
 
 
@@ -1501,16 +1527,23 @@ def generate_traces(model: dict[str, Any]) -> list[dict[str, Any]]:
             elapsed_ms=52.0,
         )
         t1_s8["time"] = "2026-12-25T12:00:00.000+00:00"
+        t1_s9 = _run_normalized(
+            render_mod.render_board(session, runner=_render_runner, kct="/usr/local/bin/kct")[0],
+            tmp_dir,
+            elapsed_ms=2400.0,
+        )
+        t1_s9["snapshot"]["time"] = "2026-12-25T12:00:00.000+00:00"
 
         trace_1 = {
             "id": "trace-01-overview",
             "index_label": (
-                "01 · SES-01 / LAY-01 / LAY-08 / LAY-07 / SES-11 / LAY-09 / SES-16 / SES-12"
+                "01 · SES-01 / LAY-01 / LAY-08 / LAY-07 / SES-11 / LAY-09 / "
+                "SES-16 / SES-12 / LAY-18"
             ),
             "name": "Session & 4L Board Overview",
             "short_desc": (
                 "Probe the IPC socket, live 4L summary, outline, stackup, snapshot, rules, view, "
-                "compare."
+                "compare, render."
             ),
             "steps": [
                 {
@@ -1795,6 +1828,39 @@ def generate_traces(model: dict[str, Any]) -> list[dict[str, Any]]:
                         "show_airwires": False,
                         "highlight_outline": False,
                         "dirty_badge": {"tone": "cyan", "label": "differs: unknown"},
+                    },
+                },
+                {
+                    "step_num": 9,
+                    "label": "render_board",
+                    "tool": "render_board",
+                    "spec_id": "LAY-18",
+                    "ipc_badge": {"state": "ready", "text": "IPC: REACHABLE · KiCad 10.0.7"},
+                    "narrative": (
+                        "Asks for a picture of the board as it is in the editor. kicad-tools "
+                        "plots a temporary snapshot; the PNG comes back with the result."
+                    ),
+                    "request": {
+                        "method": "tools/call",
+                        "params": {"name": "render_board", "arguments": {}},
+                    },
+                    "response": t1_s9,
+                    "protocol_notes": [
+                        {
+                            "title": "An Image Of A Snapshot",
+                            "contract": "LAY-18 / C-8",
+                            "body": (
+                                "The result is source: 'snapshot' and names the snapshot ID. "
+                                "Unsaved edits are in the image; the temporary files are removed."
+                            ),
+                        },
+                    ],
+                    "canvas_state": {
+                        "ipc_mode": "reachable",
+                        "routed_can": False,
+                        "show_airwires": False,
+                        "highlight_outline": False,
+                        "dirty_badge": {"tone": "cyan", "label": "rendered, not saved"},
                     },
                 },
             ],

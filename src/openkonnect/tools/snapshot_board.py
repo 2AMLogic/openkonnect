@@ -1,6 +1,6 @@
 """SES-11 ``snapshot_board``: capture the open board to a file without saving it.
 
-Three parts, so that SES-12 can reuse the first two:
+Three parts, so that SES-12 and LAY-18 can reuse the first two:
 
 * :func:`capture_board` reads the editor's native-format text (unsaved changes
   included) and compares it with the saved file. It runs inside
@@ -28,6 +28,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from .. import errors as E
+from ..backend import BoardRef
 from ..board_state import (
     editor_match,
     file_state,
@@ -120,12 +121,14 @@ class Snapshot:
     missing: list[str]
 
 
-def capture_board(session: Session) -> BoardCapture:
+def capture_board(session: Session, ref: BoardRef | None = None) -> BoardCapture:
     """Read the open board and compare it with its file. Writes nothing.
 
-    Call it inside :meth:`Session.run_tool`.
+    Call it inside :meth:`Session.run_tool`. ``ref`` is the open board, when the
+    caller reads more of it in the same call.
     """
-    ref = open_boards_or_fail(session)[0]
+    if ref is None:
+        ref = open_boards_or_fail(session)[0]
     text = read_board_text(session, ref)
     if text is None:
         raise E.unsupported(
