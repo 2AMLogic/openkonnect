@@ -98,6 +98,9 @@ from openkonnect.tools import (  # noqa: E402
     show_findings as show_findings_mod,
 )
 from openkonnect.tools import (  # noqa: E402
+    signoff_check as signoff_mod,
+)
+from openkonnect.tools import (  # noqa: E402
     snapshot_board as snapshot_mod,
 )
 from openkonnect.tools import (  # noqa: E402
@@ -1493,6 +1496,41 @@ def _check_runner(argv: list[str], _timeout: float, _cwd: str | None) -> Command
     return CommandResult(2, json.dumps(report), "")
 
 
+def _signoff_runner(argv: list[str], _timeout: float, _cwd: str | None) -> CommandResult:
+    """Both ``signoff_check`` engines for the trace: clean, but no export bundle yet."""
+    if argv[1] == "check":
+        meta = {
+            name: {"status": "PASSED", "detail": "0 error(s)"} for name in ("drc", "erc", "lvs")
+        }
+        meta["manifest"] = {
+            "status": "NOT RUN",
+            "detail": "no manufacturing bundle; run `kct export` first",
+        }
+        report = {
+            "schema_version": 1,
+            "pcb_sha256": hashlib.sha256(Path(argv[2]).read_bytes()).hexdigest(),
+            "manufacturer": "jlcpcb",
+            "verdict": "incomplete",
+            "summary": {"errors": 0, "warnings": 0, "coverage_blocking_unknown": []},
+            "coverage": {
+                "clearance": {"state": "checked", "reason": None},
+                "connectivity": {"state": "checked", "reason": None},
+            },
+            "meta_checks": {**meta, "schematic": {"path": BOARD_STEM + ".kicad_sch"}},
+            "findings": [],
+        }
+        return CommandResult(2, json.dumps(report), "")
+    report = {
+        "source": Path(argv[-1]).name,
+        "kicad_version": "10.0.7",
+        "ignored_checks": [],
+        "violations": [],
+        "unconnected_items": [],
+    }
+    Path(argv[argv.index("-o") + 1]).write_text(json.dumps(report), encoding="utf-8")
+    return CommandResult(0, "", "")
+
+
 # -- 3. Generate All 5 Realistic Multi-Step Live-Session Traces --------------
 
 
@@ -2484,9 +2522,22 @@ def generate_traces(model: dict[str, Any]) -> list[dict[str, Any]]:
             elapsed_ms=3.1,
         )
 
+        # Step 5: Two-engine sign-off on the board just synced.
+        t4_s5 = _run_normalized(
+            signoff_mod.signoff_check(
+                session,
+                allow_save=True,
+                runner=_signoff_runner,
+                kct="/usr/local/bin/kct",
+                kicad_cli="/usr/bin/kicad-cli",
+            ),
+            tmp_dir,
+            elapsed_ms=4200.0,
+        )
+
         trace_4 = {
             "id": "trace-04-handoff",
-            "index_label": "04 · SES-04 / SES-06 / SES-05",
+            "index_label": "04 · SES-04 / SES-06 / SES-05 / REV-02",
             "name": "Dirty Guard & kct Handoff",
             "short_desc": (
                 "Guard unsaved edits, hand off to kicad-tools C++ router & reload KiCad 10."
@@ -2666,6 +2717,38 @@ def generate_traces(model: dict[str, Any]) -> list[dict[str, Any]]:
                         "routed_can": True,
                         "highlight_nets": ["/CAN_H", "/CAN_L"],
                         "dirty_badge": {"tone": "cyan", "label": "synced: verified true"},
+                    },
+                },
+                {
+                    "step_num": 5,
+                    "label": "signoff_check",
+                    "tool": "signoff_check",
+                    "spec_id": "REV-02",
+                    "ipc_badge": {"state": "warn", "text": "SIGN-OFF: INCOMPLETE"},
+                    "narrative": (
+                        "Asks whether the saved board is done. kct check and kicad-cli find no "
+                        "errors, but no export bundle exists yet, so the verdict is not a pass."
+                    ),
+                    "request": {
+                        "method": "tools/call",
+                        "params": {"name": "signoff_check", "arguments": {"allow_save": True}},
+                    },
+                    "response": t4_s5,
+                    "protocol_notes": [
+                        {
+                            "title": "Two Engines, and Not Run Is Not a Pass",
+                            "contract": "REV-02 / C-5",
+                            "body": (
+                                "verdict is pass only if both engines ran with 0 errors. kct's "
+                                "manifest check did not run, so reasons names it and the verdict "
+                                "is incomplete."
+                            ),
+                        },
+                    ],
+                    "canvas_state": {
+                        "ipc_mode": "reachable",
+                        "routed_can": True,
+                        "dirty_badge": {"tone": "orange", "label": "sign-off: incomplete"},
                     },
                 },
             ],

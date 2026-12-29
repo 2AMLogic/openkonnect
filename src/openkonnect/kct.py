@@ -4,7 +4,8 @@ The ``kct`` subprocess layer shared by the tools that run it:
 ``run_kct_handoff`` (SES-06), which runs one allow-listed write command
 through the handoff protocol, ``snapshot_board`` (SES-11), which checks that
 ``kct`` loads its snapshot, ``compare_with_disk`` (SES-12), which runs
-``kct pcb diff``, ``quick_check`` (REV-01), which runs ``kct check``,
+``kct pcb diff``, ``quick_check`` (REV-01) and ``signoff_check`` (REV-02),
+which run ``kct check``,
 ``render_board`` (LAY-18), which runs ``kct screenshot`` and
 ``kct board-view``, and ``session_status`` (SES-01), which reports whether
 ``kct`` is installed.

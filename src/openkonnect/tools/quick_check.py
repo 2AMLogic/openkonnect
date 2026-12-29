@@ -148,8 +148,13 @@ def _not_run(document: dict[str, Any]) -> tuple[list[str], list[dict[str, Any]]]
     return ran, not_run
 
 
-def _read_report(res: CommandResult, snapshot: Snapshot) -> dict[str, Any]:
-    """The parts of ``kct check``'s JSON the result is built from, all validated."""
+def read_report(res: CommandResult, sha256: str) -> dict[str, Any]:
+    """The parts of ``kct check``'s JSON a result is built from, all validated.
+
+    ``sha256`` is the hash of the board ``kct`` was given. REV-02
+    ``signoff_check`` reads its reports here too, and takes the rest of what it
+    needs from ``document``.
+    """
     # 0: passed. 2: errors found, or a sub-check did not run; also an argparse
     # usage error, which prints no JSON. 1: kct could not check the board.
     if res.returncode not in (0, 2):
@@ -163,8 +168,8 @@ def _read_report(res: CommandResult, snapshot: Snapshot) -> dict[str, Any]:
     try:
         if document["schema_version"] != F.SUPPORTED_SCHEMA_VERSION:
             raise ValueError(f"findings schema_version {document['schema_version']!r}")
-        if document["pcb_sha256"] != snapshot.sha256:
-            raise ValueError("pcb_sha256 is not the snapshot's")
+        if document["pcb_sha256"] != sha256:
+            raise ValueError("pcb_sha256 is not that of the board given to kct")
         found = document["findings"]
         if not isinstance(found, list) or not all(
             F.is_finding(f) and isinstance(f.get("severity"), str) for f in found
@@ -193,10 +198,11 @@ def _read_report(res: CommandResult, snapshot: Snapshot) -> dict[str, Any]:
         "checks_run": ran,
         "not_run": not_run,
         "findings": found,
+        "document": document,
     }
 
 
-def _bounded(found: list[dict[str, Any]]) -> dict[str, Any]:
+def bounded(found: list[dict[str, Any]]) -> dict[str, Any]:
     """The first ``MAX_FINDINGS``, worst first, with counts of the full set."""
     live = [f for f in found if not f.get("waived")]
     severities = Counter(f["severity"] for f in live)
@@ -248,7 +254,7 @@ def _check(
             "Run fewer checks with only.",
             details={"timeout_s": CHECK_TIMEOUT_S, "step": "check"},
         )
-    return _read_report(res, snapshot)
+    return read_report(res, snapshot.sha256)
 
 
 def _write(capture: BoardCapture, directory: str) -> Snapshot:
@@ -328,7 +334,7 @@ def quick_check(
             scope_note=_SCOPE_NOTE,
             schema_version=F.SUPPORTED_SCHEMA_VERSION,
             pcb_sha256=snapshot.sha256,
-            **_bounded(report["findings"]),
+            **bounded(report["findings"]),
         )
     except OpenKonnectError as err:
         return done(err.to_dict())
