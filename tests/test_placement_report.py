@@ -74,7 +74,20 @@ def test_locked_kct_one_snapshot_including_unsaved_changes(editor):
     assert refs["off_board"] == ["R3"]
     assert refs["courtyard_overlap"] == ["R1", "R2"]
     assert r["score"]["scope"] == "board" and r["score"]["feasible"] is False
-    assert r["verdict"] == "incomplete"
+    assert r["verdict"] == "fail"
+    assert r["not_run"][0]["check"] == "BypassCapDistanceCheck"
+    assert "schematic" in r["not_run"][0]["reason"]
+
+
+@pytest.mark.parametrize(
+    ("ref", "expected_refs", "verdict"), [("R3", [["R3"]], "fail"), ("R1", [], "incomplete")]
+)
+def test_locked_kct_scoped_off_board_with_missing_schematic(editor, ref, expected_refs, verdict):
+    editor.text = BOARD.replace("(at 130 65)", "(at 240 65)")
+    r = placement_report(make_session(editor), [ref])
+    assert r["ok"] and r["score"]["feasible"] is False
+    assert r["verdict"] == verdict
+    assert [p["refs"] for p in r["problems"]] == expected_refs
     assert r["not_run"][0]["check"] == "BypassCapDistanceCheck"
     assert "schematic" in r["not_run"][0]["reason"]
 
@@ -229,7 +242,7 @@ def test_command_failure_keeps_other_results(editor, command, failure, reason):
     responses = commands()
     responses[command] = failure
     r = scripted(editor, responses=responses)
-    assert not r["ok"] and r["verdict"] == "incomplete"
+    assert not r["ok"] and r["verdict"] == "fail"
     assert r["error"]["code"] == "kicad_tools_failed"
     (gap,) = r["not_run"]
     assert gap["check"] == ("placement check" if command == "placement" else command)
@@ -251,14 +264,17 @@ def test_unnamed_problem_cannot_disappear_from_a_scoped_report(editor):
 
 
 def test_missing_coverage_cannot_pass(editor):
-    responses = commands()
+    responses = clean_run()
     doc = json.loads(responses["detect-mistakes"].stdout)
     doc.update(coverage=[])
     responses["detect-mistakes"] = result(doc)
     r = scripted(editor, responses=responses)
     assert not r["ok"] and r["verdict"] == "incomplete"
     assert r["not_run"] == [
-        {"check": "detect-mistakes", "reason": "missing bypass-capacitor distance coverage"}
+        {
+            "check": "detect-mistakes",
+            "reason": "Could not read kct output: missing bypass-capacitor distance coverage",
+        }
     ]
 
 
@@ -303,6 +319,16 @@ def clean_run():
         "optimize-placement": result(score),
         "detect-mistakes": result(detect),
     }
+
+
+def test_infeasible_score_fails_board_with_no_listed_problems_and_a_gap(editor):
+    responses = clean_run()
+    responses["optimize-placement"] = commands()["optimize-placement"]
+    responses["detect-mistakes"] = CommandResult(1, "", "unavailable")
+    r = scripted(editor, responses=responses)
+    assert not r["ok"] and r["total"] == 0
+    assert r["score"]["feasible"] is False and r["verdict"] == "fail"
+    assert r["not_run"] == [{"check": "detect-mistakes", "reason": "exit 1: unavailable"}]
 
 
 @pytest.mark.parametrize(

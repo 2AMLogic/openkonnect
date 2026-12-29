@@ -22,7 +22,10 @@ DESCRIPTION = (
     "Report placement conflicts and bypass-capacitor distances on a temporary snapshot "
     "of the open board, including unsaved changes. scope is 'board' (default), 'selection' "
     "(selected footprints, pad owners and selected nets), or a list of footprint refs. "
-    "Problems and total follow the scope. The optimizer score always covers the whole board. "
+    "Problems and total follow the scope. The optimizer score covers the whole board and "
+    "is null if optimization fails. The verdict is 'fail' for any problem in scope or an "
+    "infeasible score in board scope. Otherwise it is 'incomplete' if any checks are missing "
+    "or 'pass' if all checks ran. "
     "not_run explains coverage gaps, including a missing schematic and an outline that is "
     "missing or not a single rectangle. A ref shared by several footprints is rejected."
 )
@@ -200,9 +203,13 @@ def _analyze(
             if res.returncode not in (0, 1) or not res.stdout.strip():
                 detail = res.stderr[-1000:].strip() or "no usable JSON output"
                 raise ValueError(f"exit {res.returncode}: {detail}")
-            return parse(json.loads(res.stdout), res.returncode)
         except Exception as exc:  # retain valid results from the other commands
             failures.append({"check": command, "reason": str(exc) or type(exc).__name__})
+            return None
+        try:
+            return parse(json.loads(res.stdout), res.returncode)
+        except Exception as exc:
+            failures.append({"check": command, "reason": f"Could not read kct output: {exc}"})
             return None
 
     problems = read("placement check", [], _conflicts) or []
@@ -220,11 +227,12 @@ def _analyze(
         problems = [
             p for p in problems if refs.intersection(p["refs"]) or nets.intersection(p["nets"])
         ]
-    verdict = "pass"
-    if gaps:
-        verdict = "incomplete"
-    elif problems or (whole_board and score["feasible"] is False):
+    if problems or (whole_board and score is not None and score["feasible"] is False):
         verdict = "fail"
+    elif gaps:
+        verdict = "incomplete"
+    else:
+        verdict = "pass"
     report = {
         "ok": not failures,
         "problems": problems,
@@ -236,7 +244,7 @@ def _analyze(
     if failures:
         report["error"] = OpenKonnectError(
             ErrorCode.KICAD_TOOLS_FAILED,
-            "Placement analysis is incomplete. See the failed commands.",
+            "Placement analysis is incomplete. See the command details.",
             details={"commands": failures},
         ).to_dict()
     return report
