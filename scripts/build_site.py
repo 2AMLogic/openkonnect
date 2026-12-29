@@ -77,6 +77,9 @@ from openkonnect.tools import (  # noqa: E402
     list_zones as list_zones_mod,
 )
 from openkonnect.tools import (  # noqa: E402
+    placement_report as placement_mod,
+)
+from openkonnect.tools import (  # noqa: E402
     quick_check as quick_check_mod,
 )
 from openkonnect.tools import (  # noqa: E402
@@ -1444,6 +1447,38 @@ def _render_runner(argv: list[str], _timeout: float, _cwd: str | None) -> Comman
     return CommandResult(0, json.dumps({"success": True, "layers_rendered": layers}), "")
 
 
+def _placement_runner(argv: list[str], _timeout: float, _cwd: str | None) -> CommandResult:
+    """The three kct responses for the workbench's placement trace."""
+    if argv[1] == "placement":
+        return CommandResult(0, "[]", "")
+    if argv[1] == "optimize-placement":
+        report = {
+            "success": True,
+            "saved": False,
+            "dry_run": True,
+            "scores": {"current": {"feasible": True, "total": 85.0}},
+            "objective": "optimizer objective (bbox overlap area / bbox-clearance DRC)",
+        }
+    elif argv[1] == "detect-mistakes":
+        report = {
+            "schema_version": 1,
+            "findings": [],
+            "summary": {"errors": 0, "warnings": 0, "info": 0, "waived": 0},
+            "coverage_complete": False,
+            "coverage": [
+                {
+                    "check_name": "BypassCapDistanceCheck",
+                    "rule_id": "mistake.bypass_cap_distance",
+                    "status": "incomplete",
+                    "reason": "no schematic found next to the PCB",
+                }
+            ],
+        }
+    else:
+        raise ValueError(f"Unexpected placement command {argv[1]}")
+    return CommandResult(0, json.dumps(report), "")
+
+
 def _check_runner(argv: list[str], _timeout: float, _cwd: str | None) -> CommandResult:
     """``kct check`` for the trace: a short report for the snapshot it was given."""
 
@@ -1593,16 +1628,25 @@ def generate_traces(model: dict[str, Any]) -> list[dict[str, Any]]:
         )
         t1_s10["snapshot"]["time"] = "2026-12-25T12:00:00.000+00:00"
 
+        t1_s11 = _run_normalized(
+            placement_mod.placement_report(
+                session, ["U4"], runner=_placement_runner, kct="/usr/local/bin/kct"
+            ),
+            tmp_dir,
+            elapsed_ms=1600.0,
+        )
+        t1_s11["snapshot"]["time"] = "2026-12-25T12:00:00.000+00:00"
+
         trace_1 = {
             "id": "trace-01-overview",
             "index_label": (
                 "01 · SES-01 / LAY-01 / LAY-08 / LAY-07 / SES-11 / LAY-09 / "
-                "SES-16 / SES-12 / LAY-18 / REV-01"
+                "SES-16 / SES-12 / LAY-18 / REV-01 / PLC-01"
             ),
             "name": "Session & 4L Board Overview",
             "short_desc": (
                 "Probe the IPC socket, live 4L summary, outline, stackup, snapshot, rules, view, "
-                "compare, render, check."
+                "compare, render, design rules and placement checks."
             ),
             "steps": [
                 {
@@ -1953,6 +1997,36 @@ def generate_traces(model: dict[str, Any]) -> list[dict[str, Any]]:
                         "show_airwires": False,
                         "highlight_outline": False,
                         "dirty_badge": {"tone": "cyan", "label": "signoff: false"},
+                    },
+                },
+                {
+                    "step_num": 11,
+                    "label": "placement_report",
+                    "tool": "placement_report",
+                    "spec_id": "PLC-01",
+                    "ipc_badge": {"state": "ready", "text": "IPC: REACHABLE · KiCad 10.0.7"},
+                    "narrative": (
+                        "Checks the placement of U4 before a move. The score covers the board. "
+                        "The bypass-capacitor distance check needs a schematic."
+                    ),
+                    "request": {
+                        "method": "tools/call",
+                        "params": {"name": "placement_report", "arguments": {"scope": ["U4"]}},
+                    },
+                    "response": t1_s11,
+                    "protocol_notes": [
+                        {
+                            "title": "Snapshot coverage",
+                            "contract": "PLC-01 / C-5",
+                            "body": "U4 has no conflicts listed. Coverage is incomplete.",
+                        }
+                    ],
+                    "canvas_state": {
+                        "ipc_mode": "reachable",
+                        "routed_can": False,
+                        "show_airwires": False,
+                        "highlight_outline": False,
+                        "dirty_badge": {"tone": "cyan", "label": "placement: incomplete"},
                     },
                 },
             ],

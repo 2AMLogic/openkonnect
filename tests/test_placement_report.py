@@ -1,0 +1,280 @@
+"""PLC-01 against a fake editor, using both locked kct and scripted command results."""
+
+from __future__ import annotations
+
+import json
+import tempfile
+from pathlib import Path
+
+import anyio
+import pytest
+from mcp.shared.memory import create_connected_server_and_client_session
+
+from openkonnect.kct import CommandResult, default_runner
+from openkonnect.server import build_server
+from openkonnect.tools.placement_report import COMMAND_TIMEOUT_S, placement_report
+
+from .conftest import SELECTION_BOARD, EditorFake, make_session
+from .file_sync_fakes import board_on_disk, sha
+
+BOARD = Path(SELECTION_BOARD).read_text()
+MISPLACED = BOARD.replace("(at 120 60)", "(at 110 60)").replace("(at 130 65)", "(at 240 65)")
+NO_OUTLINE = BOARD.replace('(layer "Edge.Cuts")', '(layer "F.SilkS")')
+
+
+@pytest.fixture
+def editor(tmp_path, monkeypatch):
+    project = tmp_path / "project"
+    project.mkdir()
+    ref = board_on_disk(project, BOARD)
+    pro = project / "demo.kicad_pro"
+    pro.write_text('{"meta":{"version":3}}')
+    private = tmp_path / "tmp"
+    private.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(private))
+    fake = EditorFake(text=BOARD, open_boards=[[ref]])
+    yield fake
+    assert list(private.iterdir()) == []
+    assert sorted(project.iterdir()) == sorted([pro, Path(ref.path)])
+    assert pro.read_text() == '{"meta":{"version":3}}'
+    assert Path(ref.path).read_text() == BOARD
+    assert not set(fake.calls).difference(
+        {
+            "ping",
+            "open_boards",
+            "board_text",
+            "kicad_version",
+            "selection",
+            "footprints",
+        }
+    )
+
+
+def test_locked_kct_one_snapshot_including_unsaved_changes(editor):
+    editor.text = MISPLACED
+    calls = []
+
+    def record(argv, timeout, cwd):
+        board = next(Path(arg) for arg in argv if arg.endswith(".kicad_pcb"))
+        assert board.parent == Path(cwd) and board.read_text() == MISPLACED
+        assert board.with_suffix(".kicad_pro").is_file()
+        assert timeout == COMMAND_TIMEOUT_S
+        calls.append(board)
+        return default_runner(argv, timeout, cwd)
+
+    r = placement_report(make_session(editor), runner=record)
+    assert r["ok"], r
+    assert len(calls) == 3 and len(set(calls)) == 1 and not calls[0].exists()
+    assert editor.text == MISPLACED
+    assert r["snapshot"]["sha256"] == sha(MISPLACED)
+    assert r["source"] == "snapshot" and r["snapshot"]["id"] and r["snapshot"]["time"]
+    assert r["project_files"]["copied"] == [str(Path(r["board"]["path"]).with_suffix(".kicad_pro"))]
+    assert r["total"] == len(r["problems"]) >= 2
+    refs = {p["type"]: p["refs"] for p in r["problems"]}
+    assert refs["off_board"] == ["R3"]
+    assert refs["courtyard_overlap"] == ["R1", "R2"]
+    assert r["score"]["scope"] == "board" and r["score"]["feasible"] is False
+    assert r["verdict"] == "incomplete"
+    assert r["not_run"][0]["check"] == "BypassCapDistanceCheck"
+    assert "schematic" in r["not_run"][0]["reason"]
+
+
+def test_locked_kct_without_outline(editor):
+    editor.text = NO_OUTLINE
+    r = placement_report(make_session(editor))
+    assert r["verdict"] == "incomplete"
+    assert r["score"] is None
+    assert any("no Edge.Cuts board outline" in gap["reason"] for gap in r["not_run"])
+    assert editor.text == NO_OUTLINE
+
+
+def test_locked_kct_clean_board_over_mcp(editor):
+    async def go():
+        server = build_server(make_session(editor))
+        async with create_connected_server_and_client_session(server._mcp_server) as client:
+            return await client.call_tool("placement_report", {"scope": ["R1"]})
+
+    response = anyio.run(go)
+    assert not response.isError, response
+    r = response.structuredContent
+    assert r["scope"] == {"kind": "refs", "refs": ["R1"], "nets": []}
+    assert r["total"] == 0 and r["problems"] == []
+    assert r["verdict"] == "incomplete" and r["not_run"]
+    assert r["score"]["total"] > 0 and r["score"]["feasible"] is True
+    assert r["score"]["scope"] == "board"
+
+
+def test_invalid_scope_over_mcp(editor):
+    async def go():
+        server = build_server(make_session(editor))
+        async with create_connected_server_and_client_session(server._mcp_server) as client:
+            return await client.call_tool("placement_report", {"scope": "elsewhere"})
+
+    response = anyio.run(go)
+    assert response.isError
+    assert response.structuredContent["error"]["code"] == "invalid_argument"
+    assert not editor.calls
+
+
+def result(document, code=0):
+    return CommandResult(code, json.dumps(document), "")
+
+
+def commands():
+    """A completed run including a net-only finding, to exercise typed scope matching."""
+    conflict = {
+        "type": "courtyard_overlap",
+        "component1": "R1",
+        "component2": "R2",
+        "severity": "warning",
+        "message": "Courtyards overlap",
+    }
+    score = {
+        "success": True,
+        "saved": False,
+        "dry_run": True,
+        "objective": "optimizer objective",
+        "scores": {"current": {"total": 350, "feasible": False}},
+    }
+    rule = "mistake.bypass_cap_distance"
+    finding = {
+        "schema_version": 1,
+        "rule_id": rule,
+        "severity": "error",
+        "message": "Bypass capacitor too distant",
+        "refs": [],
+        "nets": ["VIN"],
+        "pads": [],
+        "point": None,
+        "bbox": None,
+        "layer": None,
+        "waived": False,
+    }
+    detect = {
+        "schema_version": 1,
+        "summary": {"errors": 1, "warnings": 0, "info": 0, "waived": 0},
+        "findings": [finding],
+        "coverage": [
+            {
+                "rule_id": rule,
+                "check_name": "BypassCapDistanceCheck",
+                "reason": None,
+                "status": "ran",
+            }
+        ],
+        "coverage_complete": True,
+    }
+    return {
+        "placement": result([conflict], 1),
+        "optimize-placement": result(score),
+        "detect-mistakes": result(detect, 1),
+    }
+
+
+def scripted(editor, scope="board", responses=None):
+    if responses is None:
+        responses = commands()
+
+    def run(argv, _timeout, _cwd):
+        return responses[argv[1]]
+
+    return placement_report(make_session(editor), scope, kct="kct", runner=run)
+
+
+@pytest.mark.parametrize(
+    ("scope", "selected", "expected"),
+    [
+        ("board", [], ["courtyard_overlap", "mistake.bypass_cap_distance"]),
+        (["R2", "R2"], [], ["courtyard_overlap"]),
+        (["R3"], [], []),
+        ("selection", ["fp-2"], ["courtyard_overlap"]),
+        ("selection", ["pad-R1-1"], ["courtyard_overlap", "mistake.bypass_cap_distance"]),
+        ("selection", ["trk-1"], ["mistake.bypass_cap_distance"]),
+        ("selection", [], []),
+        ([], [], []),
+    ],
+)
+def test_scope_filters_problems_and_totals(editor, scope, selected, expected):
+    editor.selected = selected.copy()
+    r = scripted(editor, scope)
+    assert r["ok"], r
+    assert [p["type"] for p in r["problems"]] == expected
+    assert r["total"] == len(expected)
+    assert r["score"]["scope"] == "board" and r["score"]["feasible"] is False
+    assert editor.selected == selected
+    if not selected and scope in ("selection", []):
+        assert r["verdict"] == "incomplete" and r["not_run"][0]["check"] == "scope"
+    else:
+        assert r["verdict"] == ("fail" if expected else "pass")
+
+
+def test_unknown_ref_fails_before_running_commands(editor):
+    r = scripted(editor, ["R1", "MISSING"])
+    assert not r["ok"] and r["error"]["code"] == "not_found"
+    assert r["error"]["details"]["not_found"] == ["MISSING"]
+    assert "board_text" not in editor.calls
+
+
+@pytest.mark.parametrize(
+    ("command", "failure", "reason"),
+    [
+        ("placement", CommandResult(1, "", "could not load PCB"), "could not load PCB"),
+        ("placement", result([], 1), "conflicts"),
+        ("placement", result([{}, {}], 1), "type"),
+        ("optimize-placement", CommandResult(None, "", "", timed_out=True), "Timed out"),
+        ("optimize-placement", result({"scores": {"current": {}}}), "success"),
+        ("detect-mistakes", CommandResult(0, "???", ""), "Expecting value"),
+        ("detect-mistakes", result({"schema_version": 100}), "schema"),
+    ],
+)
+def test_command_failure_keeps_other_results(editor, command, failure, reason):
+    responses = commands()
+    responses[command] = failure
+    r = scripted(editor, responses=responses)
+    assert not r["ok"] and r["verdict"] == "incomplete"
+    assert r["error"]["code"] == "kicad_tools_failed"
+    (gap,) = r["not_run"]
+    assert gap["check"] == ("placement check" if command == "placement" else command)
+    assert reason in gap["reason"]
+    if command == "optimize-placement":
+        assert r["score"] is None and r["total"] == 2
+    else:
+        assert r["score"]["total"] == 350 and r["total"] == 1
+
+
+def test_unnamed_problem_cannot_disappear_from_a_scoped_report(editor):
+    responses = commands()
+    doc = json.loads(responses["detect-mistakes"].stdout)
+    doc["findings"][0]["nets"] = []
+    responses["detect-mistakes"] = result(doc, 1)
+    r = scripted(editor, ["R3"], responses)
+    assert r["total"] == 0 and r["verdict"] == "incomplete"
+    assert "no footprint refs or net names" in r["not_run"][0]["reason"]
+
+
+def test_missing_coverage_cannot_pass(editor):
+    responses = commands()
+    doc = json.loads(responses["detect-mistakes"].stdout)
+    doc.update(coverage=[])
+    responses["detect-mistakes"] = result(doc)
+    r = scripted(editor, responses=responses)
+    assert not r["ok"] and r["verdict"] == "incomplete"
+    assert r["not_run"] == [
+        {"check": "detect-mistakes", "reason": "missing bypass-capacitor distance coverage"}
+    ]
+
+
+def test_all_commands_failed(editor):
+    def missing(*args):
+        raise FileNotFoundError("kct unavailable")
+
+    r = placement_report(make_session(editor), runner=missing, kct="kct")
+    assert not r["ok"] and r["error"]["code"] == "kicad_tools_failed"
+    assert r["score"] is None and r["verdict"] == "incomplete"
+    assert {g["check"] for g in r["not_run"]} == {
+        "placement check",
+        "optimize-placement",
+        "detect-mistakes",
+    }
+    assert all("kct unavailable" in g["reason"] for g in r["not_run"])
+    assert r["snapshot"]["sha256"] == sha(BOARD)

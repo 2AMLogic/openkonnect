@@ -1298,6 +1298,14 @@ transaction.
 - **Failure modes:** `kicad_tools_failed`. A missing outline means the report
   cannot pass, and it says so (C-5).
 - **Sources:** P-T4, P-T7, P-T8.
+- **Status:** built.
+- **As built** (kicad-tools 0.39.0): `scope` accepts `"board"`, `"selection"`
+  or a list of footprint refs. The selection matches footprint refs, pad
+  owners and the nets on selected items. The problem list and total follow
+  the scope. The dry-run score and its feasibility always describe the board.
+  `--require-outline` refuses an inferred boundary. The bypass-capacitor
+  check reports incomplete coverage because SES-11 omits the schematic.
+  A failed command leaves the other commands' results available.
 
 ### PLC-02 `propose_placement`
 - **Class:** file-level · **kicad-tools:** already in kicad-tools (`kct

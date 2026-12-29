@@ -21,9 +21,7 @@ that cannot be read in full is an error rather than an empty list.
 from __future__ import annotations
 
 import json
-import os
 import re
-import tempfile
 import time
 from collections import Counter
 from typing import Any
@@ -34,7 +32,7 @@ from ..kct import CommandResult, Runner, default_runner, find_kct
 from ..session import Session
 from . import findings as F
 from .common import check_str, str_list
-from .snapshot_board import BoardCapture, Snapshot, capture_board, write_snapshot
+from .snapshot_board import BoardCapture, Snapshot, capture_board, temporary_snapshot
 
 #: Bound on ``kct check``, in seconds. Reported in ``meta``.
 CHECK_TIMEOUT_S = 120.0
@@ -251,20 +249,6 @@ def _check(
     return _read_report(res, snapshot)
 
 
-def _write(capture: BoardCapture, directory: str) -> Snapshot:
-    try:
-        return write_snapshot(capture, directory)
-    except OpenKonnectError as err:
-        if err.code is not ErrorCode.INVALID_ARGUMENT:
-            raise
-        # write_snapshot blames output_dir, which is not an argument here.
-        raise OpenKonnectError(
-            ErrorCode.INTERNAL,
-            "The snapshot could not be written to a temporary directory. See details.",
-            details={"exception": err.details.get("exception")},
-        ) from None
-
-
 def quick_check(
     session: Session,
     mfr: Any = None,
@@ -296,8 +280,7 @@ def quick_check(
         if not r["ok"]:
             return done(r["error"])
         capture: BoardCapture = r["capture"]
-        with tempfile.TemporaryDirectory(prefix="openkonnect-check-") as root:
-            snapshot = _write(capture, os.path.join(root, "board"))
+        with temporary_snapshot(capture, prefix="openkonnect-check-") as snapshot:
             record.update(
                 source="snapshot",
                 board={"path": capture.board_path, "project_dir": capture.project_dir},
