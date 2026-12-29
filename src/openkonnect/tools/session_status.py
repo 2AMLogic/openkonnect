@@ -58,6 +58,7 @@ _BOARD_TOOLS = (
     "sync_from_disk",
     "run_kct_handoff",
     "snapshot_board",
+    "compare_with_disk",
     "design_rules",
 )
 
@@ -67,6 +68,7 @@ _FILE_TOOLS = (
     "sync_from_disk",
     "run_kct_handoff",
     "snapshot_board",
+    "compare_with_disk",
     "design_rules",
 )
 

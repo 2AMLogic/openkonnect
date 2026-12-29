@@ -3,8 +3,9 @@
 The ``kct`` subprocess layer shared by the tools that run it:
 ``run_kct_handoff`` (SES-06), which runs one allow-listed write command
 through the handoff protocol, ``snapshot_board`` (SES-11), which checks that
-``kct`` loads its snapshot, and ``session_status`` (SES-01), which reports
-whether ``kct`` is installed.
+``kct`` loads its snapshot, ``compare_with_disk`` (SES-12), which runs
+``kct pcb diff``, and ``session_status`` (SES-01), which reports whether
+``kct`` is installed.
 
 * :data:`KCT_ALLOW_LIST`, the board-writing commands the handoff may run, and
   :data:`BOARD_TOKEN`, the argv token replaced by the open board's path;
