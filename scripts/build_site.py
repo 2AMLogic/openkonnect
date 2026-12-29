@@ -2328,7 +2328,7 @@ def generate_traces(model: dict[str, Any]) -> list[dict[str, Any]]:
         t4_s2 = _run_normalized(
             handoff_mod.run_kct_handoff(
                 session,
-                command=["route", "{board}", "-o", "{board}"],
+                command=["route", "{board}", "-o", "{board}", "--timeout", "0"],
                 documents="board",
                 allow_save=True,
                 discard_unsaved=False,
@@ -2444,14 +2444,15 @@ def generate_traces(model: dict[str, Any]) -> list[dict[str, Any]]:
                     "ipc_badge": {"state": "ready", "text": "IPC: RELOADED · kct route 0 DRC"},
                     "narrative": (
                         "Saves editor (canonical token match on 10.0.7), runs allow-listed "
-                        "kct route {board} -o {board} to route /CAN_H & /CAN_L, and reloads!"
+                        "kct route {board} -o {board} --timeout 0 to route /CAN_H & /CAN_L, "
+                        "and reloads!"
                     ),
                     "request": {
                         "method": "tools/call",
                         "params": {
                             "name": "run_kct_handoff",
                             "arguments": {
-                                "command": ["route", "{board}", "-o", "{board}"],
+                                "command": ["route", "{board}", "-o", "{board}", "--timeout", "0"],
                                 "documents": "board",
                                 "allow_save": True,
                                 "timeout_s": 120.0,
@@ -2476,7 +2477,8 @@ def generate_traces(model: dict[str, Any]) -> list[dict[str, Any]]:
                             "contract": "SES-06 (#59, #63)",
                             "body": (
                                 "Validates argv before contacting KiCad: requires {board}, "
-                                "enforces -o {board} on route/route-auto, and blocks shell strings "
+                                "enforces -o {board} on route/route-auto and --timeout 0 on route, "
+                                "and blocks shell strings "
                                 "or output-redirecting flags (--checkpoint, --auto-layers)."
                             ),
                         },

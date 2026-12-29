@@ -18,7 +18,7 @@ it. openkonnect does not keep a second copy.
 | Design checks: `kct check --mfr`, including DRC and LVS (netlist sync, copper LVS) | Selection and highlight (#5): what the user has selected, and pointing the user at findings |
 | Routing: `kct route`, `kct route-auto` | Interactive edits in the open document, through IPC transactions, with undo |
 | Placement: `kct placement`, `kct optimize-placement` | |
-| Exports: `kct export` (Gerbers, drill, BOM, CPL), `kct render` | |
+| Exports: `kct export` (Gerbers, drill, BOM, CPL), `kct export-formats`, `kct render` | |
 
 The per-capability classification lives in
 [`spec/capabilities.md`](../spec/capabilities.md). Every entry there carries a
@@ -53,6 +53,8 @@ These come from the spec's
 | G2 | A check limited to a region or a set of references (`kct check --only` limits *which* checks run, not *where*) | REV-07 | [2AMLogic/kicad-tools#8016](https://github.com/2AMLogic/kicad-tools/issues/8016) (completed: `kct check --bbox/--refs/--nets`, shipped in 0.25) |
 | G3 | A semantic diff between two board files | SES-12 | [2AMLogic/kicad-tools#6417](https://github.com/2AMLogic/kicad-tools/issues/6417) (completed: `kct pcb diff OLD NEW`, shipped in 0.24) |
 | G4 | Plot, 3D and alternative fabrication exports (PDF and SVG plots, STEP, IPC-2581, ODB++) | MFG-03 | [2AMLogic/kicad-tools#8017](https://github.com/2AMLogic/kicad-tools/issues/8017) (completed: `kct export-formats`, shipped in 0.25) |
+| G6 | Measure the clearance between two given items (the `measure_clearance` MCP tool is gone in 0.39.0, and no `kct` command or library function replaces it) | REV-05, SES-09 | not yet filed |
+| G7 | Read the design intent recorded for given items (the `get_design_intent` MCP tool is gone in 0.39.0) | REV-06 | not yet filed |
 | — | A project-file reader for the board minimums: `get_rule_defaults` reads `board.design_settings.rules.defaults`, where nothing writes them. `design_rules` is not blocked; it reads `design_settings.rules` from the loaded project | LAY-09 | [2AMLogic/kicad-tools#11907](https://github.com/2AMLogic/kicad-tools/issues/11907) (open) |
 
 The row without a `G` ID was found while building LAY-09 and is not in the
@@ -68,7 +70,9 @@ G1, G2 and G4 were filed on 2AMLogic/kicad-tools and closed as completed on
 in net-status JSON and `measure_clearance` (G1), `kct check --bbox`,
 `--refs` and `--nets` (G2), and `kct export-formats` (G4). The spec marks
 them resolved upstream in the same way, so SES-09 and SES-10, REV-07 and
-MFG-03 can be built against the locked release.
+MFG-03 can be built against the locked release. The exception is
+`measure_clearance`: the pinned 0.39.0 has no MCP server, so that half of what
+G1 delivered is gone (G6).
 
 **The Freerouting runner is not a gap.** An earlier draft of the spec listed
 one. That request was already filed upstream as
@@ -110,9 +114,20 @@ This is verified on files, never on editor state:
 
 ## Version pin and the kicad-tools-main job
 
-`pyproject.toml` pins `kicad-tools>=0.29,<0.30`, the minor series resolved in
-`uv.lock`. The regular `lint` and `test` CI jobs run against that locked
-release.
+`pyproject.toml` pins `kicad-tools>=0.39,<0.40`, the minor series resolved in
+`uv.lock` (0.39.0). The regular `lint` and `test` CI jobs run against that
+locked release.
+
+What openkonnect can call in that release (checked 2026-12-29, #264):
+
+- The `kct` CLI and the `kicad_tools` Python library. There is **no MCP
+  server**: no `kicad_tools.mcp` module and no MCP console entry point.
+- Versioned findings (`schema_version` 1) from `kct check`, `kct drc`,
+  `kct detect-mistakes` and `kct net-status` with `--format json`.
+- A board origin that counts footprint-owned Edge.Cuts graphics. openkonnect's
+  outline and `board` frame count them too (spec C-1).
+- `kct route` with a 90 s default budget. A handoff runs it with `--timeout 0`
+  ([handoff-protocol.md](handoff-protocol.md)).
 
 The `kicad-tools-main` job in `.github/workflows/ci.yml` installs kicad-tools
 from `git+https://github.com/2AMLogic/kicad-tools@main` over the locked

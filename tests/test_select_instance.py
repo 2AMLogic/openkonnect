@@ -346,7 +346,7 @@ def test_handoff_does_not_reload_an_instance_selected_while_kct_ran(tmp_path, sw
 
     r = run_kct_handoff(
         s,
-        ["route", "{board}", "-o", "{board}"],
+        ["route", "{board}", "-o", "{board}", "--timeout", "0"],
         allow_save=True,
         runner=runner,
         kct="/bin/kct",

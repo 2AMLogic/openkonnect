@@ -17,8 +17,12 @@ if TYPE_CHECKING:
     from .backend import BoardRef, KipyBackend
 
 
-def _edge_outline(board: Any) -> tuple[list[Any], dict[str, int] | None]:
-    """Board-level Edge.Cuts shapes and the box of their geometry (file frame, nm).
+def _edge_outline(
+    board: Any, footprints: list[Any] | None = None
+) -> tuple[list[Any], dict[str, int] | None]:
+    """Edge.Cuts shapes and the box of their geometry (file frame, nm).
+
+    The shapes are the board-level graphics and those owned by footprints.
 
     The box is the shapes' own geometry (corners, endpoints, arc, circle and
     curve extents), not ``get_item_bounding_box``: KiCad's box includes the
@@ -37,20 +41,24 @@ def _edge_outline(board: Any) -> tuple[list[Any], dict[str, int] | None]:
     kipy shape classes raises ``internal_error`` instead of being skipped, so
     the outline is never silently wrong.
 
-    Only board-level Edge.Cuts graphics count; footprint-owned ones are
-    excluded to match ``kct``'s board origin (C-1, #41). No filter is needed:
-    KiCad 10.0.7 does not return footprint children from board-level
-    ``GetItems(KOT_PCB_SHAPE)`` (they come only through
-    ``FootprintInstance.definition``; docs/ipc-client.md).
+    Footprint-owned graphics count because they do in ``kct``'s board origin
+    (C-1; #136, #264). KiCad 10.0.7 does not return them from board-level
+    ``GetItems(KOT_PCB_SHAPE)``: they come only through
+    ``FootprintInstance.definition``, already in absolute file coordinates
+    (docs/ipc-client.md). ``definition.shapes`` also keeps an unclassified shape
+    as a bare ``BoardShape``. ``footprints`` is ``board.get_footprints()`` when
+    the caller has it already, so that it is not asked for twice.
     """
     from kipy.proto.board.board_types_pb2 import BoardLayer
     from kipy.proto.common.types import KiCadObjectType
 
-    edge = [
-        s
-        for s in board.get_items([KiCadObjectType.KOT_PCB_SHAPE])
-        if s.layer == BoardLayer.BL_Edge_Cuts
+    if footprints is None:
+        footprints = board.get_footprints()
+    graphics = [
+        *board.get_items([KiCadObjectType.KOT_PCB_SHAPE]),
+        *(shape for fp in footprints for shape in fp.definition.shapes),
     ]
+    edge = [s for s in graphics if s.layer == BoardLayer.BL_Edge_Cuts]
     extents = [e for e in (_shape_extent(s) for s in edge) if e is not None]
     outline = None
     if extents:
@@ -79,7 +87,8 @@ def _box_extent(box: Any) -> Extent:
 def _shape_extent(shape: Any) -> Extent | None:
     """One Edge.Cuts shape's geometric extent, without stroke width.
 
-    ``None`` only for a polygon with no outline points (it bounds nothing).
+    ``None`` for a shape that bounds nothing: a polygon with no outline points,
+    or a closed collinear cubic (:func:`_encloses_nothing`).
     """
     from kipy.board_types import (
         BoardArc,
@@ -102,6 +111,8 @@ def _shape_extent(shape: Any) -> Extent | None:
     if kind is BoardCircle:
         return _box_extent(shape.bounding_box())
     if kind is BoardBezier:
+        if _encloses_nothing(shape):
+            return None
         return _bezier_extent(shape.start, shape.control1, shape.control2, shape.end)
     if kind is BoardPolygon:
         extents: list[Extent] = []
@@ -133,6 +144,20 @@ def _shape_extent(shape: Any) -> Extent | None:
         "outline (and the board frame) cannot be computed. Report it with these details.",
         details={"shape_id": shape_id, "geometry": geometry, "class": kind.__name__},
     )
+
+
+def _encloses_nothing(curve: Any) -> bool:
+    """True for a cubic that closes along one straight line.
+
+    It encloses no board area, and ``kct``'s board origin leaves it out
+    (``is_degenerate_closed_curve`` in kicad-tools 0.39.0, MIT), so counting it
+    would move our frame away from ``kct``'s. The test is exact, on KiCad's
+    integer nanometres: a narrow real loop and an open straight curve count.
+    """
+    p0, p1, p2, p3 = curve.start, curve.control1, curve.control2, curve.end
+    if p0.x != p3.x or p0.y != p3.y:
+        return False
+    return (p1.x - p0.x) * (p2.y - p0.y) == (p1.y - p0.y) * (p2.x - p0.x)
 
 
 def _bezier_extent(p0: Any, p1: Any, p2: Any, p3: Any) -> Extent:
@@ -299,15 +324,45 @@ def _polyline_points(line: Any) -> list[dict[str, int]]:
 
 
 def _rectangle_points(shape: Any) -> list[dict[str, int]]:
-    """A rectangle's four corners, clockwise from the top left (corners may be unordered)."""
+    """A rectangle's boundary, clockwise from the top left (corners may be unordered).
+
+    Four corners, or the sampled boundary when the corners are rounded. The
+    radius is clamped to half the shorter side, as ``kct`` does.
+    """
+    import math
+
     xs = sorted((int(shape.top_left.x), int(shape.bottom_right.x)))
     ys = sorted((int(shape.top_left.y), int(shape.bottom_right.y)))
-    return [
-        {"x": xs[0], "y": ys[0]},
-        {"x": xs[1], "y": ys[0]},
-        {"x": xs[1], "y": ys[1]},
-        {"x": xs[0], "y": ys[1]},
-    ]
+    # kipy 0.8.0's wrappers have no accessor for the radius.
+    radius = min(
+        shape._graphic_proto.rectangle.corner_radius.value_nm,
+        (xs[1] - xs[0]) / 2,
+        (ys[1] - ys[0]) / 2,
+    )
+    if radius <= 0:
+        return [
+            {"x": xs[0], "y": ys[0]},
+            {"x": xs[1], "y": ys[0]},
+            {"x": xs[1], "y": ys[1]},
+            {"x": xs[0], "y": ys[1]},
+        ]
+    steps = math.ceil(90.0 / _ARC_STEP_DEG)
+    points: list[dict[str, int]] = []
+    # Each corner's arc center and the angle it starts at (y down).
+    for cx, cy, start_deg in (
+        (xs[0] + radius, ys[0] + radius, 180.0),
+        (xs[1] - radius, ys[0] + radius, 270.0),
+        (xs[1] - radius, ys[1] - radius, 0.0),
+        (xs[0] + radius, ys[1] - radius, 90.0),
+    ):
+        for i in range(steps + 1):
+            t = math.radians(start_deg + 90.0 * i / steps)
+            p = {"x": round(cx + radius * math.cos(t)), "y": round(cy + radius * math.sin(t))}
+            if not points or not _near(points[-1], p, 1):  # arcs that meet share a point
+                points.append(p)
+    if _near(points[0], points[-1], 1):
+        points.pop()
+    return points
 
 
 def _shape_id(shape: Any) -> str:
@@ -369,6 +424,8 @@ def _classify_shapes(edge: list[Any]) -> tuple[list[dict[str, Any]], list[dict[s
                 {"points": _arc_points(shape.start, shape.mid, shape.end), "id": _shape_id(shape)}
             )
         elif kind is BoardBezier:
+            if _encloses_nothing(shape):
+                continue  # not a side of any loop, and no loop of its own
             pieces.append(
                 {
                     "points": _bezier_points(

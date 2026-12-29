@@ -833,7 +833,7 @@ wheels = [
 
 [[package]]
 name = "kicad-tools"
-version = "0.29.0"
+version = "0.39.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "numpy", version = "2.2.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
@@ -847,14 +847,16 @@ dependencies = [
     { name = "shapely", version = "2.2.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
     { name = "tomli", marker = "python_full_version < '3.11'" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/2a/2c/84ccd642e6098bd0142b7faa6e3d41cb83aceef0b348ba30645548178187/kicad_tools-0.29.0.tar.gz", hash = "sha256:913d0747b6f2df76d41d3d77c5bf0fb8326a3cacc1e77d1401cc4a1356bcbfe8", size = 26419793, upload-time = "2026-11-10T00:51:20.47Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/17/01/5796d41be18ec2e6672ee85e5b51eed58704717c0ba95dfdfcf6c57a2f08/kicad_tools-0.39.0.tar.gz", hash = "sha256:d25da3eb4103747cb085c0a989dd152928a4a1a117cb3701393da1642409cf9d", size = 35276418, upload-time = "2026-12-27T16:30:13.156Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/30/66/a3d0e0052f6158c454da7ffa42686d8d6c60b50bca61adc65e58be4f8e68/kicad_tools-0.29.0-py3-none-any.whl", hash = "sha256:a83972272ae64f886b1915f818ba95a7286fda6a9bff3078b0774ed3b52d5d56", size = 8092180, upload-time = "2026-11-10T00:51:16.081Z" },
+    { url = "https://files.pythonhosted.org/packages/14/b2/d5fb7b3f173507cffba2868dcb55d126db1f8231bcb758e540e5d9cacca8/kicad_tools-0.39.0-py3-none-any.whl", hash = "sha256:4011b7240831f2e173fb20c98a3d85a76fcb526e8d0165e250f30cef34a7754a", size = 12261013, upload-time = "2026-12-27T16:30:09.931Z" },
 ]
 
 [package.optional-dependencies]
 screenshot = [
     { name = "cairosvg" },
+    { name = "pillow", version = "12.3.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
+    { name = "pillow", version = "13.0.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
 ]
 visualization = [
     { name = "matplotlib", version = "3.10.9", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
@@ -1463,7 +1465,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "kicad-python", specifier = ">=0.8,<0.9" },
-    { name = "kicad-tools", extras = ["screenshot", "visualization"], specifier = ">=0.29,<0.30" },
+    { name = "kicad-tools", extras = ["screenshot", "visualization"], specifier = ">=0.39,<0.40" },
     { name = "mcp", specifier = ">=1.2,<2" },
 ]
 

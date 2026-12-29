@@ -88,7 +88,7 @@ def test_kct_route_handoff(live_session, open_fixture):
     version = live_session.run_tool(session_status)["kicad_version"]
     r = run_kct_handoff(
         live_session,
-        ["route", "{board}", "-o", "{board}"],
+        ["route", "{board}", "-o", "{board}", "--timeout", "0"],
         allow_save=True,
         timeout_s=300,
     )

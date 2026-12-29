@@ -12,7 +12,7 @@ through the handoff protocol, ``snapshot_board`` (SES-11), which checks that
   :data:`BOARD_TOKEN`, the argv token replaced by the open board's path;
 * :func:`validate_command`, which checks ``command`` against the allow-list
   and refuses flags that send kct's output anywhere but the open board
-  (#59, #63, #65, #113), before KiCad is contacted;
+  (#59, #63, #65, #113, #264), before KiCad is contacted;
 * :class:`CommandResult`, :class:`Runner` and :func:`default_runner`, which
   run ``argv`` without a shell and kill the whole process tree on a timeout;
 * :func:`find_kct`, the ``kct`` executable.
@@ -142,28 +142,30 @@ def validate_command(command: Any) -> list[str]:
             got=argv,
         )
     if not _check_output_flags(argv) and argv[0] in REQUIRES_OUTPUT:
+        also = f" (kct route also needs {_UNTIMED})" if argv[0] == "route" else ""
         raise E.invalid_argument(
             f"kct {argv[0]} needs -o {BOARD_TOKEN}: without it, it does not write the open "
             "board (route writes <stem>_routed.kicad_pcb, route-auto saves nothing), so "
             f"the handoff would report success while KiCad's board is unchanged. Add "
-            f"-o {BOARD_TOKEN} to the command.",
+            f"-o {BOARD_TOKEN} to the command{also}.",
             got=argv,
         )
+    if argv[0] == "route":
+        _check_route_untimed(argv)
     return argv
 
 
 #: Flags that make kct write somewhere other than the open board (issue #59):
 #: ``--checkpoint`` writes extra state files. ``--auto-layers`` is refused too;
-#: in kicad-tools 0.29.0 (observed 2026-11-20, issue #113) it is on by default,
+#: in kicad-tools 0.39.0 (observed 2026-12-29, issue #264) it is on by default,
 #: and an explicit ``--auto-layers`` with ``-o {board}`` writes the open board
-#: in place exactly, with no ``_4layer`` file — as 0.24.0 already did (the
-#: fixture routes at 2 layers, so escalation itself never ran; that path keeps
-#: its 0.24.0 observation and upstream #2809). The refusal is therefore a cheap
-#: guard, not a correctness need: escalation writes were version-volatile
-#: historically (pre-0.24 versions wrote ``<stem>_4layer.kicad_pcb``). Refused
-#: outright, but only on the subcommands that define them, so a valid
-#: abbreviation of some other flag on another subcommand (``fix-vias --c 1`` is
-#: ``--copper``) is not refused.
+#: in place, both when the route fits in 2 layers and when it escalates to 4,
+#: with no ``_4layer`` board. The refusal is therefore a cheap guard, not a
+#: correctness need: escalation writes were version-volatile historically
+#: (pre-0.24 versions wrote ``<stem>_4layer.kicad_pcb``). Refused outright, but
+#: only on the subcommands that define them, so a valid abbreviation of some
+#: other flag on another subcommand (``fix-vias --c 1`` is ``--copper``) is not
+#: refused.
 REDIRECT_FLAGS: dict[str, frozenset[str]] = {
     "--auto-layers": frozenset({"route"}),
     "--checkpoint": frozenset({"route", "route-auto", "optimize-placement"}),
@@ -176,13 +178,63 @@ _OUTPUT_LONG = "--output"
 _AMBIGUOUS_OUTPUT = "--o"
 
 #: Subcommands that do not write the board in place when ``-o`` is absent
-#: (issue #63), so a handoff must pass ``-o {board}``. In kicad-tools 0.29.0
-#: (observed 2026-11-20, issue #113, on a fresh copy of
-#: ``tests/fixtures/selection.kicad_pcb``) ``route`` leaves the input board
-#: byte-identical and writes ``<stem>_routed.kicad_pcb`` beside it, and
-#: ``route-auto`` writes nothing at all — each exiting 0, as 0.24.0 did; every
-#: other allow-listed command writes the input board when ``-o`` is absent.
+#: (issue #63), so a handoff must pass ``-o {board}``. In kicad-tools 0.39.0
+#: (observed 2026-12-29, issue #264, on fresh copies of
+#: ``tests/fixtures/selection.kicad_pcb``) ``route --timeout 0`` leaves the input
+#: board byte-identical and writes ``<stem>_routed.kicad_pcb`` beside it (so
+#: does a ``route`` with no ``--timeout``), and ``route-auto`` writes nothing at
+#: all, each exiting 0, as 0.24.0 and 0.29.0 did. The other allow-listed
+#: commands write the input board when ``-o`` is absent.
 REQUIRES_OUTPUT: frozenset[str] = frozenset({"route", "route-auto"})
+
+#: How a handoff ``route`` must be run (issue #264). kicad-tools 0.39.0 gives
+#: ``kct route`` a 90 s budget when ``--timeout`` is absent, and a timed route
+#: refuses to write its input board: ``-o {board}`` then exits 1 and routes
+#: nothing (observed 2026-12-29). A timed route also runs its router in a
+#: process group of its own, which killing the handoff's command would not
+#: reach (read in ``cli/route_deadline.py``, MIT). ``timeout_s`` bounds the
+#: command instead.
+_UNTIMED = "--timeout 0"
+_TIMEOUT_LONG = "--timeout"
+#: The shortest abbreviation of ``--timeout`` that ``route``'s parser accepts:
+#: ``--ti`` also abbreviates ``--tighten-diffpair-gap``.
+_TIMEOUT_SHORTEST = "--tim"
+
+
+def _check_route_untimed(argv: list[str]) -> None:
+    """Require ``--timeout 0`` on ``route``, before the editor is saved for it.
+
+    As in argparse, the last ``--timeout`` (or abbreviation of it) wins, but
+    every occurrence must parse: an ambiguous abbreviation or a value that is
+    not a number makes kct exit before it routes.
+    """
+    value: float | None = None
+    for i, arg in enumerate(argv):
+        if arg == "--":
+            break
+        opt, eq, inline = arg.partition("=")
+        if not _abbreviates(opt, _TIMEOUT_LONG):
+            continue
+        if len(opt) < len(_TIMEOUT_SHORTEST):
+            raise E.invalid_argument(
+                f"{opt} is ambiguous on kct route (it also abbreviates other flags). "
+                f"Write {_UNTIMED}.",
+                got=arg,
+            )
+        text = inline if eq else (argv[i + 1] if i + 1 < len(argv) else "")
+        try:
+            value = float(text)
+        except ValueError:
+            raise E.invalid_argument(
+                f"{opt} needs a number, and kct route needs {_UNTIMED}.", got=text
+            ) from None
+    if value != 0:
+        raise E.invalid_argument(
+            f"kct route needs {_UNTIMED}: without it, kct applies a time budget and refuses "
+            f"to write a timed route onto the board it read, so -o {BOARD_TOKEN} fails and "
+            f"nothing is routed. Add {_UNTIMED} and bound the run with timeout_s.",
+            got=argv,
+        )
 
 
 def _abbreviates(opt: str, flag: str) -> bool:
@@ -223,8 +275,8 @@ def _check_output_flags(argv: list[str]) -> bool:
                     if flag == "--auto-layers":
                         message = (
                             "--auto-layers is refused as a conservative guard: "
-                            "kicad-tools 0.29.0 honors -o {board} with it (observed "
-                            "2026-11-20, #113), but older versions wrote "
+                            "kicad-tools 0.39.0 honors -o {board} with it (observed "
+                            "2026-12-29, #264), but older versions wrote "
                             "<stem>_4layer.kicad_pcb beside the output, leaving "
                             "KiCad's board unchanged. It is not allowed in "
                             "run_kct_handoff."

@@ -8,9 +8,7 @@ returns stroke-inflated boxes, so a return to the old union fails here.
 
 from __future__ import annotations
 
-import json
 import math
-import os
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -26,8 +24,10 @@ from kipy.board_types import (
     BoardRectangle,
     BoardSegment,
     BoardShape,
+    FootprintInstance,
 )
 from kipy.geometry import Box2, PolygonWithHoles, PolyLine, PolyLineNode, Vector2
+from kipy.proto.board import board_types_pb2
 from kipy.proto.board.board_types_pb2 import BoardGraphicShape, BoardLayer
 from kipy.proto.common.commands.editor_commands_pb2 import GetItemsResponse
 from kipy.proto.common.types import DocumentSpecifier, KiCadObjectType
@@ -36,7 +36,6 @@ from openkonnect.backend_outline import _bezier_extent, _edge_outline, _outline
 from openkonnect.errors import ErrorCode, OpenKonnectError
 from openkonnect.tools.board_outline import board_outline, describe_outline
 from openkonnect.tools.board_summary import board_summary
-from openkonnect.tools.common import frame_offset
 from openkonnect.tools.show_findings import show_findings
 
 from .conftest import CANNED_BOARD, EditorFake, FakeBackend, board_ref, make_session
@@ -380,7 +379,7 @@ def test_shapes_from_kipy_get_items_are_used_as_returned(monkeypatch):
 
     monkeypatch.setattr(board, "get_items", spy)
 
-    edge, got = _edge_outline(board)
+    edge, got = _edge_outline(board, [])
 
     assert [[*c.types] for c in client.requests] == [[KiCadObjectType.KOT_PCB_SHAPE]]
     assert [type(s).__name__ for s in returned] == ["BoardRectangle", "BoardRectangle"]
@@ -396,7 +395,7 @@ def test_a_polygon_from_kipy_get_items_is_measured_by_its_own_rings():
         holes=[[(110, 55), (120, 55), (120, 65), (110, 65)]],
     )
 
-    edge, got = _edge_outline(_kipy_board(p)[0])
+    edge, got = _edge_outline(_kipy_board(p)[0], [])
 
     assert got == box(100, 40, 140, 75)
     assert [type(s).__name__ for s in edge] == ["BoardPolygon"]
@@ -410,7 +409,7 @@ def test_unknown_geometry_from_kipy_get_items_keeps_its_diagnostic():
     board, _ = _kipy_board(rect(100, 50, 140, 75), _unknown_shape())
 
     with pytest.raises(OpenKonnectError) as exc:
-        _edge_outline(board)
+        _edge_outline(board, [])
 
     assert exc.value.code is ErrorCode.INTERNAL
     assert exc.value.details == {
@@ -420,7 +419,7 @@ def test_unknown_geometry_from_kipy_get_items_keeps_its_diagnostic():
     }
 
 
-# -- footprint-owned Edge.Cuts graphics (#41) ----------------------------------------
+# -- footprint-owned Edge.Cuts graphics (#41, #264) ------------------------------------
 
 FP_EDGE_BOARD = Path(__file__).resolve().parent / "fixtures" / "fp_edge.kicad_pcb"
 
@@ -435,27 +434,38 @@ def _fp_edge_board(*board_shapes: Any) -> Board:
     return Board(*board_shapes, footprints=[r1])
 
 
-def test_footprint_edge_cuts_graphic_does_not_move_the_outline():
+def test_footprint_edge_cuts_graphic_moves_the_outline():
     edge, got = _edge_outline(_fp_edge_board(rect(100, 50, 130, 70)))
-    assert got == box(100, 50, 130, 70)
-    assert len(edge) == 1
+    assert got == box(95, 45, 130, 70)
+    assert len(edge) == 2
 
 
-def test_only_footprint_edge_cuts_graphics_is_no_outline():
+def test_only_footprint_edge_cuts_graphics_is_an_outline():
     edge, got = _edge_outline(_fp_edge_board())
-    assert edge == [] and got is None
+    assert len(edge) == 1
+    assert got == box(95, 45, 98, 45)
 
 
-def test_only_footprint_edge_cuts_graphics_gives_no_frame_offset():
-    def data(_ref):
-        edge, o = _edge_outline(_fp_edge_board())
-        return dict(CANNED_BOARD, edge_cuts_shapes=len(edge), outline_nm=o)
+def test_footprint_graphics_on_other_layers_are_not_counted():
+    silk = seg(0, 0, 1, 0, layer=BoardLayer.BL_F_SilkS)
+    r1 = footprint("6f1d1a3e-0001-4000-8000-000000000001", silk)
+    edge, got = _edge_outline(Board(rect(100, 50, 130, 70), footprints=[r1]))
+    assert len(edge) == 1
+    assert got == box(100, 50, 130, 70)
 
-    backend = FakeBackend(open_boards=[[board_ref()]], board_data=data)
-    r = make_session(backend).run_tool(board_summary)
-    assert r["ok"] is True, r
-    assert r["outline"]["present"] is False
-    assert frame_offset(_edge_outline(_fp_edge_board())[1])["present"] is False
+
+def test_unknown_footprint_edge_cuts_geometry_is_an_error_not_skipped():
+    r1 = footprint("6f1d1a3e-0001-4000-8000-000000000001", _unknown_shape())
+    with pytest.raises(OpenKonnectError) as e:
+        _edge_outline(Board(rect(100, 50, 130, 70), footprints=[r1]))
+    assert e.value.code is ErrorCode.INTERNAL
+
+
+def test_footprints_already_read_are_not_asked_for_again():
+    board = _fp_edge_board(rect(100, 50, 130, 70))
+    fps = board.get_footprints()
+    board.get_footprints = None  # a second read would raise
+    assert _edge_outline(board, fps)[1] == box(95, 45, 130, 70)
 
 
 def test_board_summary_on_the_fp_edge_board_matches_kct_origin():
@@ -467,70 +477,15 @@ def test_board_summary_on_the_fp_edge_board_matches_kct_origin():
     r = make_session(backend).run_tool(board_summary)
     assert r["ok"] is True, r
     o = r["outline"]
-    assert o["origin_mm"] == {"x": 100.0, "y": 50.0}
-    assert (o["width_mm"], o["height_mm"]) == (30.0, 20.0)
-    assert "footprint Edge.Cuts graphics excluded" in o["basis"]
+    assert o["origin_mm"] == {"x": 95.0, "y": 45.0}
+    assert (o["width_mm"], o["height_mm"]) == (35.0, 25.0)
+    assert "footprint Edge.Cuts graphics included" in o["basis"]
 
 
-def _kct_install_kind() -> str | None:
-    """How kicad-tools is installed: ``"locked"`` (the released, pinned wheel),
-    ``"upstream"`` (built from a git ref, as the ``kicad-tools-main`` job does) or
-    ``None`` when that cannot be told (missing distribution, unreadable or
-    unrecognised ``direct_url.json``, e.g. a local checkout). ``None`` skips both
-    origin tests below rather than failing either."""
-    from importlib import metadata
-
-    try:
-        raw = metadata.distribution("kicad-tools").read_text("direct_url.json")
-    except metadata.PackageNotFoundError:
-        return None
-    if raw is None:
-        return "locked"  # a registry install records no direct_url.json
-    try:
-        direct = json.loads(raw)
-    except ValueError:
-        return None
-    return "upstream" if isinstance(direct, dict) and "vcs_info" in direct else None
-
-
-@pytest.mark.skipif(
-    not os.environ.get("CI"),
-    reason="a local install may be an editable checkout, which skips the origin pair (#146)",
-)
-def test_kct_install_kind_is_determinable_in_ci():
-    """Guards the canary pair below: if the install kind cannot be told in CI (a
-    ``uv`` change in how it records installs, the ``kicad-tools-main`` job changing
-    install method, a vendored checkout), both origin tests would skip, every job
-    stays green and the canary goes silently dead. Fail instead (#146)."""
-    assert _kct_install_kind() in {"locked", "upstream"}
-
-
-# Operator ruling on #136 (option ``follow``): the two tests below are the canary
-# half. With the locked release (0.29.x) the origin stays (100, 50); upstream main
-# (bd0c1dd1 and later) returns (95, 45). Follow-up on adopting a kicad-tools release
-# that carries that change: flip the locked expectation, then switch the live
-# outline geometry, frame offsets, board_summary basis text and spec C-1 together.
-@pytest.mark.skipif(
-    _kct_install_kind() != "locked",
-    reason="needs the locked kicad-tools release; this install is upstream or unknown (#136)",
-)
-def test_kct_board_origin_ignores_footprint_edge_cuts_graphics():
-    """Pins kicad-tools' side for the locked release: if it starts counting
-    footprint Edge.Cuts graphics, the frames would disagree and this fails."""
-    from kicad_tools.schema.pcb import PCB
-
-    assert PCB.load(str(FP_EDGE_BOARD)).board_origin == (100.0, 50.0)
-
-
-@pytest.mark.skipif(
-    _kct_install_kind() != "upstream",
-    reason="needs kicad-tools installed from git (the kicad-tools-main job); "
-    "this is the locked release or an unknown install (#136)",
-)
-def test_kct_upstream_board_origin_counts_footprint_edge_cuts_graphics():
-    """Characterizes upstream kicad-tools main: footprint-owned Edge.Cuts graphics
-    move the board origin to (95, 45). Fails again if upstream changes it a
-    second time (kicad-tools-main CI)."""
+def test_kct_board_origin_counts_footprint_edge_cuts_graphics():
+    """Pins kicad-tools' side of the board frame (#136, #264): if it changes what
+    counts again, the frames would disagree and this fails, on the locked release
+    and in the kicad-tools-main CI job."""
     from kicad_tools.schema.pcb import PCB
 
     assert PCB.load(str(FP_EDGE_BOARD)).board_origin == (95.0, 45.0)
@@ -595,7 +550,7 @@ def test_file_frame_point_lands_on_the_file_frame_pad():
     offset = r["selection"]["frame_offset"]
     assert (offset["x_mm"], offset["y_mm"]) == (100.0, 50.0)
     assert "stroke" in offset["basis"]
-    assert "footprint Edge.Cuts graphics excluded" in offset["basis"]
+    assert "footprint Edge.Cuts graphics included" in offset["basis"]
 
 
 # -- LAY-08: Edge.Cuts shapes chained into polygons (#88) -------------------------
@@ -852,9 +807,8 @@ def test_the_same_shape_drawn_twice_does_not_double_the_loop():
     assert data["open_chains"] == []
 
 
-def test_a_footprint_owned_edge_cuts_shape_never_contributes_a_loop():
-    board = _fp_edge_board(rect(100, 50, 130, 70))
-    data = outline_data(board)
+def test_a_footprint_owned_edge_cuts_shape_contributes_to_the_outline():
+    data = outline_data(_fp_edge_board(rect(100, 50, 130, 70)))
     [loop] = data["loops"]
     assert [(p["x"] / MM, p["y"] / MM) for p in loop["points_nm"]] == [
         (100.0, 50.0),
@@ -862,18 +816,34 @@ def test_a_footprint_owned_edge_cuts_shape_never_contributes_a_loop():
         (130.0, 70.0),
         (100.0, 70.0),
     ]
-    assert data["shape_count"] == 1
-    assert data["outline_nm"] == box(100, 50, 130, 70)
+    [chain] = data["open_chains"]
+    assert [(p["x"] / MM, p["y"] / MM) for p in chain["points_nm"]] == [(95.0, 45.0), (98.0, 45.0)]
+    assert data["shape_count"] == 2
+    assert data["outline_nm"] == box(95, 45, 130, 70)
 
 
-def test_only_footprint_edge_cuts_graphics_is_no_outline_and_no_frame():
-    data = outline_data(_fp_edge_board())
-    assert data["shape_count"] == 0
-    assert data["loops"] == [] and data["open_chains"] == []
+def test_an_outline_held_entirely_by_a_footprint_is_reported():
+    r1 = footprint("6f1d1a3e-0001-4000-8000-000000000001", rect(100, 50, 130, 70))
+    data = outline_data(Board(footprints=[r1]))
     r = describe_outline(data)
-    assert r["outline"] == {"present": False, "reason": "No board-level shapes on Edge.Cuts."}
-    assert r["frame_offset"]["present"] is False
-    assert r["extents"] is None
+    assert r["outline"]["present"] is True
+    assert r["outline"]["closed"] is True
+    assert r["outline"]["loop_count"] == 1
+    assert (r["frame_offset"]["x_mm"], r["frame_offset"]["y_mm"]) == (100.0, 50.0)
+
+
+def test_footprint_shapes_from_a_real_kipy_footprint_are_measured():
+    """The footprint side over real kipy types: ``definition.items`` are unpacked
+    by kipy and ``definition.shapes`` wraps each as its concrete class."""
+    msg = board_types_pb2.FootprintInstance()
+    msg.definition.items.add().Pack(rect(90, 40, 95, 45).proto)
+    msg.definition.items.add().Pack(rect(0, 0, 9, 9, layer=BoardLayer.BL_F_SilkS).proto)
+    board, _ = _kipy_board(rect(100, 50, 130, 70))
+
+    edge, got = _edge_outline(board, [FootprintInstance(msg)])
+
+    assert got == box(90, 40, 130, 70)
+    assert [type(s).__name__ for s in edge] == ["BoardRectangle", "BoardRectangle"]
 
 
 def test_shapes_on_other_layers_contribute_no_loops():
@@ -959,3 +929,82 @@ def test_board_outline_over_the_fixture_board_reports_the_geometric_rectangle():
     ]
     assert r["frame_offset"]["x_mm"] == 100.0 and r["frame_offset"]["y_mm"] == 50.0
     assert r["extents"]["width_mm"] == 40.0 and r["extents"]["height_mm"] == 25.0
+
+
+# -- footprint and board graphics kct and KiCad treat specially ---------------
+
+
+def rounded(x0: float, y0: float, x1: float, y1: float, radius: float) -> BoardRectangle:
+    r = rect(x0, y0, x1, y1)
+    r._graphic_proto.rectangle.corner_radius.value_nm = round(radius * MM)
+    return r
+
+
+@pytest.mark.parametrize("in_footprint", [False, True])
+def test_a_rounded_rectangle_is_sampled_along_its_rounded_corners(in_footprint):
+    shape = rounded(10, 20, 13, 23, 0.7)
+    board = Board(footprints=[footprint("f", shape)]) if in_footprint else Board(shape)
+    (points,) = loops_mm(board)
+    assert not {(10, 20), (13, 20), (13, 23), (10, 23)} & set(points)
+    assert {(10, 20.7), (10.7, 20), (12.3, 20), (13, 20.7), (13, 22.3), (10.7, 23)} <= set(points)
+    for x, y in points:  # within 0.7 mm of the inner rectangle: on the boundary
+        dx = x - min(max(x, 10.7), 12.3)
+        dy = y - min(max(y, 20.7), 22.3)
+        assert math.hypot(dx, dy) == pytest.approx(0.7, abs=1e-5)
+    assert outline_data(board)["outline_nm"] == box(10, 20, 13, 23)
+
+
+def test_an_oversized_corner_radius_is_clamped_without_repeated_points():
+    (points,) = loops_mm(Board(rounded(0, 0, 4, 2, 5)))
+    assert len(points) == len(set(points))
+    assert {(0, 1), (4, 1), (1, 0), (3, 2)} <= set(points)
+
+
+def _kct_origin(tmp_path: Path, control: list[tuple[float, float]]) -> tuple[float, float]:
+    """``kct``'s board origin for fp_edge.kicad_pcb with R1's line replaced by a cubic."""
+    from kicad_tools.schema.pcb import PCB
+
+    text = FP_EDGE_BOARD.read_text()
+    start = text.index("(fp_line", text.index('(footprint "openkonnect:R_Fixture"'))
+    depth, end = 0, start
+    while True:
+        depth += {"(": 1, ")": -1}.get(text[end], 0)
+        end += 1
+        if depth == 0:
+            break
+    pts = " ".join(f"(xy {x} {y})" for x, y in control)
+    curve = f'(fp_curve (pts {pts}) (stroke (width 0.1) (type solid)) (layer "Edge.Cuts"))'
+    path = tmp_path / "curve.kicad_pcb"
+    path.write_text(text[:start] + curve + text[end:])
+    return PCB.load(path).board_origin
+
+
+@pytest.mark.parametrize(
+    ("control", "expected"),
+    [
+        # Closed along one line: no area, so neither side counts it.
+        ([(-15, -15), (-14, -15), (-13, -15), (-15, -15)], (100, 50)),
+        ([(-15, -15), (-15, -15), (-15, -15), (-15, -15)], (100, 50)),
+        # A closed loop with area, and an open straight curve, both count.
+        ([(-15, -15), (-12, -15), (-15, -12), (-15, -15)], (95, 45)),
+        ([(-15, -15), (-14, -15), (-13, -15), (-12, -15)], (95, 45)),
+    ],
+)
+def test_footprint_curve_gives_the_same_origin_as_kct(tmp_path, control, expected):
+    # R1 is at (110, 60), unrotated: KiCad reports its curve shifted by that.
+    curve = bezier(*[(x + 110, y + 60) for x, y in control])
+    board = Board(rect(100, 50, 130, 70), footprints=[footprint("f", curve)])
+    _, got = _edge_outline(board)
+    assert got is not None
+    ours = (got["x0_nm"] / MM, got["y0_nm"] / MM)
+    assert ours == pytest.approx(_kct_origin(tmp_path, control), abs=1e-3)
+    assert ours == pytest.approx(expected, abs=1e-3)
+
+
+def test_a_closed_collinear_curve_is_not_a_loop_of_the_outline():
+    flat = bezier((1, 1), (2, 1), (3, 1), (1, 1))
+    data = outline_data(Board(rect(100, 50, 130, 70), flat))
+    assert data["shape_count"] == 2
+    assert len(data["loops"]) == 1
+    assert data["open_chains"] == []
+    assert data["outline_nm"] == box(100, 50, 130, 70)

@@ -29,7 +29,7 @@ from .file_sync_fakes import (
 )
 
 KCT_TEXT = '(kicad_pcb (version 20241229) (generator "kct") (routed yes))\n'
-ROUTE = ["route", "{board}", "-o", "{board}"]
+ROUTE = ["route", "{board}", "-o", "{board}", "--timeout", "0"]
 
 
 class FakeKct:
@@ -86,12 +86,7 @@ def test_not_allow_listed_is_invalid_argument_and_touches_nothing(tmp_path, comm
 
 
 def test_allow_list_accepts_leading_kct_and_subcommands():
-    assert validate_command(["kct", "route", "{board}", "-o", "{board}"]) == [
-        "route",
-        "{board}",
-        "-o",
-        "{board}",
-    ]
+    assert validate_command(["kct", *ROUTE]) == ROUTE
     assert validate_command(["zones", "fill", "{board}"])[0] == "zones"
     assert validate_command(["fix-vias", "--output={board}", "{board}"])
 
@@ -140,17 +135,17 @@ def test_output_redirecting_flags_are_invalid_and_touch_nothing(tmp_path, comman
 @pytest.mark.parametrize(
     "command",
     [
-        ["route", "{board}", "-o", "{board}"],
-        ["route", "{board}", "-o{board}"],
-        ["route", "{board}", "--output", "{board}"],
-        ["route", "{board}", "--output={board}"],
-        ["route", "{board}", "-vo", "{board}"],
-        ["route", "{board}", "-qo{board}"],
+        ["route", "{board}", "-o", "{board}", "--timeout", "0"],
+        ["route", "{board}", "-o{board}", "--timeout", "0"],
+        ["route", "{board}", "--output", "{board}", "--timeout", "0"],
+        ["route", "{board}", "--output={board}", "--timeout", "0"],
+        ["route", "{board}", "-vo", "{board}", "--timeout", "0"],
+        ["route", "{board}", "-qo{board}", "--timeout", "0"],
         ["fix-vias", "{board}", "--c", "1"],
         ["optimize-traces", "{board}", "--ch", "0.2"],
         ["place-silk-refs", "{board}", "--a"],
-        ["route", "{board}", "--out", "{board}"],
-        ["route", "{board}", "--ou", "{board}"],
+        ["route", "{board}", "--out", "{board}", "--timeout", "0"],
+        ["route", "{board}", "--ou", "{board}", "--timeout", "0"],
         ["route-auto", "{board}", "--net", "X", "-o", "{board}"],
         ["fix-vias", "{board}"],
         ["zones", "fill", "{board}"],
@@ -200,11 +195,76 @@ def test_route_without_output_on_the_board_is_invalid_and_touches_nothing(tmp_pa
 def test_output_to_the_board_runs_the_handoff(tmp_path):
     ref = board_on_disk(tmp_path)
     kct = FakeKct()
-    command = ["route", "{board}", "--output", "{board}"]
+    command = ["route", "{board}", "--output", "{board}", "--timeout=0"]
     r = handoff(make_session(SyncFake(ref)), kct, command=command, allow_save=True)
     assert r["ok"] is True, r
     assert len(kct.calls) == 1
-    assert kct.calls[0][0][1:] == ["route", ref.path, "--output", ref.path]
+    assert kct.calls[0][0][1:] == ["route", ref.path, "--output", ref.path, "--timeout=0"]
+
+
+# -- route must be untimed (issue #264) -------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        [],
+        ["--timeout", "90"],
+        ["--timeout=90"],
+        ["--timeout", "0.5"],
+        ["--timeout"],
+        ["--timeout", "none"],
+        # The last one wins, abbreviated or not.
+        ["--timeout", "0", "--timeout", "90"],
+        ["--timeout", "0", "--timeo=90"],
+        # Ambiguous with --tighten-diffpair-gap: kct exits 2.
+        ["--ti", "0"],
+        ["--t=0"],
+        ["--timeout", "0", "--ti", "0"],
+        # Every occurrence must parse, not only the last.
+        ["--timeout", "two", "--timeout", "0"],
+        ["--timeout=", "--timeout", "0"],
+        ["--timeout", "--timeout", "0"],
+        # Other budgets are not the invocation timeout.
+        ["--search-timeout", "0"],
+        ["--per-net-timeout", "0"],
+        # After "--", --timeout is a positional.
+        ["--", "--timeout", "0"],
+    ],
+)
+def test_timed_route_is_invalid_and_touches_nothing(tmp_path, extra):
+    ref = board_on_disk(tmp_path)
+    fake = SyncFake(ref)
+    kct = FakeKct()
+    command = ["route", "{board}", "-o", "{board}", *extra]
+    r = handoff(make_session(fake), kct, command=command, allow_save=True)
+    assert r["ok"] is False
+    assert r["error"]["code"] == "invalid_argument"
+    assert r["failed_step"] == "validate"
+    assert "--timeout 0" in r["error"]["message"]
+    assert fake.calls == []
+    assert kct.calls == []
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        ["--timeout", "0"],
+        ["--timeout=0"],
+        ["--timeout", "0.0"],
+        ["--timeo", "0"],
+        ["--timeout", "90", "--timeout", "0"],
+        ["--timeout", "0", "--search-timeout", "30"],
+    ],
+)
+def test_untimed_route_is_accepted(extra):
+    command = ["route", "{board}", "-o", "{board}", *extra]
+    assert validate_command(command) == command
+
+
+def test_route_auto_needs_no_timeout():
+    command = ["route-auto", "{board}", "--net", "X", "-o", "{board}"]
+    assert validate_command(command) == command
 
 
 # -- the protocol -----------------------------------------------------------------
@@ -226,7 +286,7 @@ def test_clean_board_full_protocol(tmp_path):
         (7, "report", "ok"),
     ]
     argv, _, cwd = kct.calls[0]
-    assert argv == ["/bin/kct", "route", ref.path, "-o", ref.path]
+    assert argv == ["/bin/kct", "route", ref.path, "-o", ref.path, "--timeout", "0"]
     assert cwd == str(tmp_path)
     assert r["command"][0] == "kct"
     assert r["exit_code"] == 0

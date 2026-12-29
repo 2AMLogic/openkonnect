@@ -74,10 +74,16 @@ Board-level `get_items([KOT_PCB_SHAPE])` returns only the `gr_rect`; its
 `parent` is a KIID that is not any footprint's id (presumably the board's own;
 that was inferred, not checked). The footprint line is not in that list. It
 comes only through `get_footprints()[0].definition.shapes`, at absolute file
-coordinates, with `parent` set to R1's id. So `_edge_outline` already excludes
-footprint Edge.Cuts graphics, as `kct`'s board origin does (C-1), without a
-filter; `board_summary` reports origin 100,50 and size 30 x 20 mm on that
-board.
+coordinates, with `parent` set to R1's id.
+
+So `_edge_outline` reads both lists: the board-level shapes, and each
+footprint's `definition.shapes`. Footprint graphics count because they do in
+`kct`'s board origin from kicad-tools 0.39.0 (C-1; #136, #264), and on that
+board `board_summary` reports origin 95,45 and size 35 x 25 mm. Up to 0.29.0
+`kct` ignored them, and openkonnect read the board-level list only. The
+measurement above used an unrotated footprint on the front side. Graphics of a
+rotated or flipped footprint were not measured over IPC; they are assumed to be
+absolute too.
 
 ### Startup window
 

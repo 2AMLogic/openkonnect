@@ -49,7 +49,7 @@ the spec cites them.
 Fifteen MCP tools are registered (`src/openkonnect/server.py`; README tool
 table) and unit-tested on a fake IPC backend. CI runs lint, tests on Python
 3.10 and 3.12, and a non-blocking `kicad-tools-main` job. The dependency pin is
-`kicad-tools>=0.29,<0.30` (`pyproject.toml`; raised by #89).
+`kicad-tools>=0.39,<0.40` (`pyproject.toml`; raised by #264).
 
 - **Phase 0, Foundations: done.** Spec v0 (#1), bootstrap with `session_status`
   and `board_summary` (#2), file sync and the handoff protocol with
@@ -161,8 +161,9 @@ Direction only. Each phase keeps its original exit criterion.
 - **#113, the `kct route` claims re-derived against the locked kicad-tools
   0.29**, is merged (PR #135, which records the runs) and held open
   (`loom:operator`) on its live-verification criterion. Layer escalation under
-  `--auto-layers` was not observed in those runs. Closing it is the operator's
-  call.
+  `--auto-layers` was not observed in those runs (#264 observed it once, on
+  0.39.0: `docs/handoff-protocol.md`, "Layer escalation"). Closing it is the
+  operator's call.
 - **Live tests cannot run in CI.** KiCad 10's API talks only to a running GUI;
   headless use arrives in KiCad 11 (spec, "What KiCad 10's IPC API allows").
   Until then live evidence comes from hand runs with `--live`.

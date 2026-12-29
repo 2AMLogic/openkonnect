@@ -42,7 +42,8 @@ Each entry has an ID, a tool name and these fields:
     the session, file sync, selection and highlighting, and edits to the open
     document with undo. openkonnect owns these.
 - **kicad-tools.** One of:
-  - **already in kicad-tools**, with the `kct` command or MCP tool cited;
+  - **already in kicad-tools**, with the `kct` command or public library
+    function cited;
   - **partial**, meaning some of it exists there;
   - **upstream gap**, meaning it is missing there and is listed in
     [Upstream gaps](#upstream-gaps-for-kicad-tools) so that #6 can file it on
@@ -57,6 +58,12 @@ Each entry has an ID, a tool name and these fields:
 - **Purpose / Inputs / Outputs / Failure modes.** What the tool does. All of
   this text is ours.
 - **Sources.** IDs from the [Provenance](#provenance) table.
+
+Current kicad-tools citations were checked against the pinned release, 0.39.0
+([P-T13]). That release ships no MCP server: there is no `kicad_tools.mcp`
+module and no MCP console entry point. Earlier versions of this spec cited its
+MCP tools ([P-T8]); each citation is now a `kct` command or a library function,
+or the entry names the part that has neither.
 
 The input and output lists name fields informally. They are *not* a schema.
 Implementers choose the exact JSON shapes, and #2 fixes the conventions.
@@ -111,10 +118,15 @@ they test with, and should correct this spec when the two disagree.
 Every coordinate output names its frame:
 - `file`: absolute KiCad page coordinates, as stored in the `.kicad_pcb`, with
   Y pointing down;
-- `board`: relative to the top-left corner of the board-level Edge.Cuts
-  graphics' geometry, stroke width excluded. Footprint-owned Edge.Cuts
-  graphics do not count, matching `kct` (kicad-tools `board_outline_bounds`),
-  so the outline size in `board_summary` omits them too.
+- `board`: relative to the top-left corner of the Edge.Cuts graphics'
+  geometry, stroke width excluded. A closed cubic along one straight line
+  encloses no area and does not count, as in `kct`. Both board-level and footprint-owned
+  Edge.Cuts graphics count, matching `kct` (kicad-tools `board_outline_bounds`,
+  0.39.0), so the outline size in `board_summary` includes them too. Up to
+  kicad-tools 0.29.0 `kct` ignored footprint-owned graphics and so did
+  openkonnect (#41); both changed with the 0.39 pin (#136, #264), which moves
+  the board frame on a board whose footprints draw outside its board-level
+  outline.
 
 kicad-tools commands do not all use the same default frame. For example,
 `kct pcb move-footprint` takes board-relative coordinates unless `--absolute`
@@ -433,17 +445,24 @@ control, and grouping edits into transactions. Every entry here is live-editor.
   - a flag that makes the command write somewhere other than the open board
     gives `invalid_argument` before KiCad is contacted (#59): `--checkpoint`,
     `-o`/`--output` with any value other than exactly `{board}`, and
-    `--auto-layers` (kept as a cheap guard: kicad-tools 0.29.0, observed
-    2026-11-20, #113, honors the output path with it — it is on by default —
-    as 0.24.0 already did; escalation writes were version-volatile
-    historically);
+    `--auto-layers` (kept as a cheap guard: kicad-tools 0.39.0, observed
+    2026-12-29, #264, honors the output path with it — it is on by default —
+    both for a 2-layer route and for one that escalates to 4 layers;
+    escalation writes were version-volatile historically). Because it is on by
+    default, a `route` handoff can change the board's copper layer count;
+    `--no-auto-layers` prevents that;
   - `route` or `route-auto` without `-o {board}` (or another spelling of it)
     gives `invalid_argument` before KiCad is contacted (#63): without it,
-    kicad-tools 0.29.0 `route` (observed 2026-11-20, #113) leaves the input
+    kicad-tools 0.39.0 `route` (observed 2026-12-29, #264) leaves the input
     board byte-identical and writes `<stem>_routed.kicad_pcb` beside it, and
     `route-auto` writes nothing at all, each exiting 0 with the open board
-    unchanged. The other allow-listed commands write the board in place
-    without `-o`;
+    unchanged (as 0.29.0 did, observed 2026-11-20, #113). The other
+    allow-listed commands write the board in place without `-o`;
+  - `route` without `--timeout 0` gives `invalid_argument` before KiCad is
+    contacted (#264): kicad-tools 0.39.0 gives `route` a 90 s budget by
+    default, and a timed route refuses to write the board it read, so
+    `-o {board}` exits 1 and routes nothing (observed 2026-12-29). `timeout`
+    bounds the run instead;
   - a command that runs past the timeout is stopped. The file state is then
     reported as found, and the editor is not reloaded;
   - the user edits during step 3: step 6 refuses with `document_dirty`,
@@ -453,7 +472,7 @@ control, and grouping edits into transactions. Every entry here is live-editor.
 - **Test requirement (#4):** an end-to-end test wraps one real `kct` write,
   such as `kct route`, in this protocol against a fixture board open in
   KiCad.
-- **Sources:** P-R2, P-T7, P-T12.
+- **Sources:** P-R2, P-T7, P-T12, P-T13.
 
 ### SES-07 Fail-fast connection errors (contract)
 - **Class:** live-editor · **kicad-tools:** n/a · **KiCad:** 10.0 ·
@@ -508,9 +527,11 @@ control, and grouping edits into transactions. Every entry here is live-editor.
 
 ### SES-09 `show_findings`
 - **Class:** live-editor · **kicad-tools:** partial. The findings come from
-  `kct check`, `kct drc`, `kct detect-mistakes`, `kct net-status` and the
-  `measure_clearance` MCP tool with `--format json`, in kicad-tools' shared,
-  versioned finding format (G1, resolved upstream in 0.25.0) · **KiCad:**
+  `kct check`, `kct drc`, `kct detect-mistakes` and `kct net-status` with
+  `--format json`, in kicad-tools' shared, versioned finding format (G1,
+  resolved upstream in 0.25.0; `schema_version` 1 in 0.39.0). Releases that
+  had the `measure_clearance` MCP tool emitted the same format from it, and
+  such a finding still reads; 0.39.0 has no clearance emitter (G6) · **KiCad:**
   10.0 for selecting; zoom and highlight are not documented (see below) ·
   **From:** #5
 - **Purpose:** take kicad-tools' JSON findings and point the user at the items
@@ -728,10 +749,10 @@ control, and grouping edits into transactions. Every entry here is live-editor.
   `no_document` when no board is open.
 
 ### SES-17 `begin_change`, `commit_change`, `abort_change`
-- **Class:** live-editor · **kicad-tools:** n/a (kicad-tools' MCP
-  `start_session` / `commit_session` / `rollback_session` are file-level
-  sessions, a different mechanism) · **KiCad:** 10.0 · **From:** ROADMAP
-  principle 4, Phase 2
+- **Class:** live-editor · **kicad-tools:** n/a (the file-level
+  `start_session` / `commit_session` / `rollback_session` MCP tools of earlier
+  releases were a different mechanism, and are not in 0.39.0) · **KiCad:**
+  10.0 · **From:** ROADMAP principle 4, Phase 2
 - **Purpose:** let several mutating tool calls land as **one** undo step.
   Without a group, each call is its own step (C-6).
 - **Inputs:**
@@ -820,7 +841,7 @@ undoable in the editor. The live versions (SCH-06, SCH-07) wait for KiCad 11.
 
 ### SCH-04 `update_board_from_schematic`
 - **Class:** file-level · **kicad-tools:** already in kicad-tools (`kct sync`,
-  `kct pcb sync-netlist`, MCP `create_pcb_from_schematic`) · **KiCad:** a live
+  `kct pcb sync-netlist`, `kct create-pcb`) · **KiCad:** a live
   netlist import into the open board appears in the bindings' docs without a
   clear version note. Treat it as unverified for 10 · **From:** P-C2 tool
   catalogue (schematic export)
@@ -836,7 +857,7 @@ undoable in the editor. The live versions (SCH-06, SCH-07) wait for KiCad 11.
 
 ### SCH-05 `render_schematic`
 - **Class:** file-level · **kicad-tools:** already in kicad-tools (`kct
-  screenshot`, MCP `screenshot_schematic`; `kct render --baseline-save` and
+  screenshot <sheet>`; `kct screenshot --baseline-save` and
   `--baseline-compare` detect drift) · **KiCad:** n/a · **From:** P-T4
 - **Purpose:** produce an image of a sheet, and optionally say whether it has
   changed since a stored baseline.
@@ -874,7 +895,7 @@ state, including unsaved changes. Every edit follows C-6.
 
 ### LAY-01 `board_summary`
 - **Class:** live-editor · **kicad-tools:** the file-level equivalent is
-  already in kicad-tools (MCP `board_summary`, `kct pcb summary`) · **KiCad:**
+  already in kicad-tools (`kct pcb summary`) · **KiCad:**
   10.0 · **From:** #2, ROADMAP Phase 0
 - **Purpose:** give a one-call overview of the open board.
 - **Inputs:** none.
@@ -889,7 +910,7 @@ state, including unsaved changes. Every edit follows C-6.
 
 ### LAY-02 `list_footprints`
 - **Class:** live-editor · **kicad-tools:** file-level equivalent already in
-  kicad-tools (`kct pcb footprints`, MCP `board_inspect`) · **KiCad:** 10.0 ·
+  kicad-tools (`kct pcb footprints`) · **KiCad:** 10.0 ·
   **From:** ROADMAP Phase 1
 - **Purpose:** list the footprints on the board, with what an agent needs in
   order to reason about placement.
@@ -951,8 +972,8 @@ state, including unsaved changes. Every edit follows C-6.
 
 ### LAY-05 `list_copper`
 - **Class:** live-editor · **kicad-tools:** partial (`kct pcb traces` gives
-  statistics; MCP `board_inspect`) · **KiCad:** 10.0 · **From:** ROADMAP
-  Phase 1
+  statistics only, not a list of the items) · **KiCad:** 10.0 · **From:**
+  ROADMAP Phase 1
 - **Purpose:** list the tracks, arcs and vias, filtered by net, layer or area.
 - **Inputs:** optional net, layer, box (with its frame), and `locked_only`.
 - **Outputs:** per item: kind, a session ID, net, layer or layers, width,
@@ -1050,8 +1071,8 @@ state, including unsaved changes. Every edit follows C-6.
   list, not a zero-thickness board.
 
 ### LAY-08 `board_outline`
-- **Class:** live-editor · **kicad-tools:** partial (board extents in MCP
-  `board_summary`) · **KiCad:** 10.0 · **From:** ROADMAP Phase 1
+- **Class:** live-editor · **kicad-tools:** partial (board extents in `kct pcb
+  summary`) · **KiCad:** 10.0 · **From:** ROADMAP Phase 1
 - **Purpose:** give the board shape and the reference points that coordinate
   frames depend on.
 - **Inputs:** none.
@@ -1074,16 +1095,19 @@ state, including unsaved changes. Every edit follows C-6.
   by endpoint, joining ends within 0.01 mm (the tolerance `kct` uses), in an
   order derived from geometry so the loops do not depend on the order KiCad
   lists the shapes. Arcs and circles are sampled every 5 degrees and beziers
-  into 24 segments, so a loop containing a curve is an approximation; the step
+  into 24 segments, rounded rectangle corners are sampled like arcs, and a closed
+  cubic along one straight line is left out of the loops, so a loop containing a curve is an approximation; the step
   is stated in `outline.basis`. Zero-length shapes and a shape drawn twice are
-  dropped rather than breaking or doubling a loop. No board-level Edge.Cuts
+  dropped rather than breaking or doubling a loop. The shapes are the
+  board-level Edge.Cuts graphics and those owned by footprints (C-1). No
+  Edge.Cuts
   shape is `outline.present: false` with the same wording `board_summary` uses;
   shapes that do not close are `present: true`, `closed: false`, with the
   partial chains in `open_chains` (each carrying the `gap_mm` between its ends)
   and a `reason` naming the smallest gap. `extents` and `frame_offset` are
-  reported whenever there is any board-level Edge.Cuts geometry, on
-  `board_summary`'s basis (geometry, not stroke width; footprint-owned
-  graphics excluded), because they are honest even when nothing closed. The
+  reported whenever there is any Edge.Cuts geometry, on `board_summary`'s
+  basis (geometry, not stroke width; footprint-owned graphics included),
+  because they are honest even when nothing closed. The
   grid and drill origins come from KiCad's `GetBoardOrigin` and are given in
   both frames, with `board` null (never zero) when there is no frame offset;
   `origins.note` records that KiCad reports an origin the user never moved as
@@ -1125,7 +1149,7 @@ state, including unsaved changes. Every edit follows C-6.
 
 ### LAY-10 `move_footprints`
 - **Class:** live-editor · **kicad-tools:** the file-level equivalent is
-  already in kicad-tools (`kct pcb move-footprint`, MCP `apply_move`), but it
+  already in kicad-tools (`kct pcb move-footprint`), but it
   must not be used on an open board except through SES-06 · **KiCad:** 10.0 ·
   **From:** ROADMAP Phase 2
 - **Purpose:** move or rotate one or more footprints in the open board, as one
@@ -1232,7 +1256,7 @@ state, including unsaved changes. Every edit follows C-6.
 
 ### LAY-18 `render_board`
 - **Class:** file-level · **kicad-tools:** already in kicad-tools (`kct
-  screenshot`, `kct board-view`, MCP `screenshot_board`, `board_view`) ·
+  screenshot`, `kct board-view`) ·
   **KiCad:** the KiCad 10 API cannot plot (fact 2) · **From:** ROADMAP Phase 1
 - **Purpose:** give an image of the current board, live state included.
 - **Inputs:** layers, the nets to highlight, an area, and a format.
@@ -1261,9 +1285,10 @@ Compute happens in kicad-tools, on a snapshot. Applying the result is a live
 transaction.
 
 ### PLC-01 `placement_report`
-- **Class:** file-level · **kicad-tools:** already in kicad-tools (MCP
-  `evaluate_placement`, `placement_analyze`, `kct placement`) · **KiCad:** n/a
-  · **From:** ROADMAP Phase 3
+- **Class:** file-level · **kicad-tools:** already in kicad-tools (`kct
+  placement check` for the named conflicts, `kct optimize-placement --dry-run`
+  for a score of the current placement, `kct detect-mistakes` for decoupling
+  distance) · **KiCad:** n/a · **From:** ROADMAP Phase 3
 - **Purpose:** score the current placement and list its problems: overlaps,
   parts off the board, decoupling distance and similar, with each problem
   named.
@@ -1276,8 +1301,10 @@ transaction.
 
 ### PLC-02 `propose_placement`
 - **Class:** file-level · **kicad-tools:** already in kicad-tools (`kct
-  optimize-placement`, MCP `optimize_placement`, `placement_place_unplaced`,
-  `placement_suggestions`, `resolve_placement_overlaps`) · **KiCad:** n/a ·
+  optimize-placement`, which needs kicad-tools' `placement` extra for its
+  default strategy and openkonnect does not install it; `kct placement
+  place-unplaced`, `kct placement suggest`, `kct placement fix`) · **KiCad:**
+  n/a ·
   **From:** ROADMAP Phase 3
 - **Purpose:** compute new positions for the whole board, the selection or the
   unplaced parts, without touching the editor.
@@ -1328,9 +1355,11 @@ Bulk routing is computed in kicad-tools and pushed live. Small copper edits are
 made live.
 
 ### RTE-01 `unrouted_report`
-- **Class:** file-level · **kicad-tools:** already in kicad-tools (`kct
-  net-status`, MCP `get_unrouted_nets`) · **KiCad:** n/a · **From:** ROADMAP
-  Phase 3
+- **Class:** file-level · **kicad-tools:** partial: `kct net-status` gives
+  each net's islands and open connections; upstream gap (G8) for the estimated
+  length still to route, which 0.39.0's `net-status` output does not have (the
+  `get_unrouted_nets` MCP tool that computed it is gone) · **KiCad:** n/a ·
+  **From:** ROADMAP Phase 3
 - **Purpose:** list the nets that are not fully connected, with the number of
   islands and the estimated length still to route.
 - **Inputs:** an optional list of nets, or the selection.
@@ -1340,8 +1369,8 @@ made live.
 
 ### RTE-02 `propose_routes`
 - **Class:** file-level · **kicad-tools:** already in kicad-tools (`kct
-  route`, `kct route-auto`, `kct retune-lengths`, MCP `route_net`,
-  `route_net_auto`) · **KiCad:** n/a · **From:** ROADMAP Phase 3
+  route` (`--nets` for named nets), `kct route-auto`, `kct retune-lengths`) ·
+  **KiCad:** n/a · **From:** ROADMAP Phase 3
 - **Purpose:** route the nets the caller names, the selection's nets, or the
   whole board, on a snapshot. Existing copper, locked items and the user's
   keepouts are kept.
@@ -1457,7 +1486,7 @@ made live.
 
 ### REV-01 `quick_check`
 - **Class:** file-level · **kicad-tools:** already in kicad-tools (`kct check`,
-  `kct drc`, MCP `get_drc_violations`) · **KiCad:** the IPC docs list no DRC
+  `kct drc`) · **KiCad:** the IPC docs list no DRC
   request (fact 7) · **From:** ROADMAP Phase 4
 - **Purpose:** fast design-rule feedback on the live board, unsaved edits
   included.
@@ -1504,7 +1533,7 @@ made live.
 
 ### REV-04 `mistake_scan`
 - **Class:** file-level · **kicad-tools:** already in kicad-tools (`kct
-  detect-mistakes`, MCP `detect_mistakes`, `list_mistake_categories`) ·
+  detect-mistakes`, with `--list-categories`) ·
   **KiCad:** n/a · **From:** ROADMAP Phase 4
 - **Purpose:** find common design mistakes, with explanations, on a snapshot.
 - **Inputs:** optional categories.
@@ -1514,9 +1543,11 @@ made live.
 - **Sources:** P-T5, P-T7.
 
 ### REV-05 `clearance_probe`
-- **Class:** file-level · **kicad-tools:** already in kicad-tools (MCP
-  `measure_clearance`) · **KiCad:** n/a · **From:** #5 (for example "check
-  clearance around these parts")
+- **Class:** file-level · **kicad-tools:** upstream gap (G6). The
+  `measure_clearance` MCP tool cited here before is not in 0.39.0, and no
+  `kct` command or public library function measures the clearance between two
+  given items (`kct check` reports only rule violations) · **KiCad:** n/a ·
+  **From:** #5 (for example "check clearance around these parts")
 - **Purpose:** measure the clearance between given items, typically the
   current selection.
 - **Inputs:** two sets of refs, `REF.PAD` or nets; usually SES-08's output.
@@ -1527,7 +1558,10 @@ made live.
 
 ### REV-06 `explain_finding`
 - **Class:** file-level · **kicad-tools:** already in kicad-tools (`kct
-  explain`, `kct erc explain`, MCP `get_design_intent`) · **KiCad:** n/a ·
+  explain`, `kct erc explain`) for the rule and why it matters;
+  `kicad_tools.spec.load_spec` for the project's recorded intent summary,
+  constraints and decision rationale (its `.kct` file); upstream gap (G7) for
+  looking up the intent recorded for given items · **KiCad:** n/a ·
   **From:** ROADMAP Phase 4
 - **Purpose:** explain a finding in context: the rule behind it, why it
   matters, and any design intent recorded for the items involved.
@@ -1576,7 +1610,8 @@ made live.
 
 ### MFG-01 `prefab_check`
 - **Class:** file-level · **kicad-tools:** already in kicad-tools (`kct
-  readiness`, `kct audit`, MCP `validate_assembly_bom`) · **KiCad:** n/a ·
+  readiness`, `kct audit`, `kct parts availability` for the BOM's parts) ·
+  **KiCad:** n/a ·
   **From:** ROADMAP Phase 6, #6
 - **Purpose:** decide whether the saved board is ready to order.
 - **Inputs:** the manufacturer profile, and the assembly options.
@@ -1590,7 +1625,7 @@ made live.
 
 ### MFG-02 `export_fab_package`
 - **Class:** file-level · **kicad-tools:** already in kicad-tools (`kct
-  export`, MCP `export_gerbers`, `export_bom`, `export_assembly`) ·
+  export`, which writes the Gerbers, BOM and CPL) ·
   **KiCad:** n/a · **From:** ROADMAP Phase 6
 - **Purpose:** produce Gerbers, drill files, the BOM, the placement (CPL) file,
   a project archive and a manifest from the board that is open.
@@ -1646,8 +1681,8 @@ Each of these was weighed, and left out of v0 for the reason given.
 | Loading tool groups on demand, to save context | Not in v0. kicad-tools' audit ([P-T2]) declined it for a surface of about 50 tools. Revisit if the implemented tool list grows large enough for listing it to cost noticeable context. |
 | A free-text store of design rules that the agent must follow | Not specified. kicad-tools' audit ([P-T3]) found that its existing configuration and intent mechanisms cover it. |
 | GUI automation (accessibility trees, clicking, screen capture) | Out of scope. openkonnect is IPC-only (ROADMAP principle 6, #7). |
-| Parts search, datasheets, reference-circuit templates, symbol and footprint library authoring, project creation | File-level, and kicad-tools' job (`kct parts`, `kct datasheet`, MCP `adapt_pattern`, `kct lib`, `kct footprint`, `kct init`). openkonnect does not reimplement them. |
-| Server call logs for the agent's own debugging | Not in v0. kicad-tools' MCP has `get_recent_calls`. A later spec can add one if it is needed. |
+| Parts search, datasheets, reference-circuit templates, symbol and footprint library authoring, project creation | File-level, and kicad-tools' job (`kct parts`, `kct datasheet`, `kicad_tools.patterns.adaptation.adapt_pattern`, `kct lib`, `kct footprint`, `kct init`). openkonnect does not reimplement them. |
+| Server call logs for the agent's own debugging | Not in v0. kicad-tools' MCP had `get_recent_calls`; 0.39.0 has no MCP server and no equivalent. A later spec can add one if it is needed. |
 | Live schematic reading and editing | Waits for KiCad 11 (SCH-06, SCH-07). |
 | An external autorouter round trip, such as Freerouting (RTE-09) | Out of scope. kicad-tools declined a runner for it ([P-T9]): kct will not call any external router, and improves its own router instead. Boards that kct cannot route fully are reported upstream as router gaps, not handled by an external router. |
 
@@ -1665,6 +1700,9 @@ stay stable; it is not to be filed.
 | G2 | A check limited to a region or a set of references. **Resolved upstream:** `kct check --bbox/--refs/--nets` (kicad-tools 0.25.0, kicad-tools #8016) | REV-07 |
 | G3 | A semantic diff between two board files. **Resolved upstream:** `kct pcb diff` (kicad-tools 0.24.0, kicad-tools #6417) | SES-12 |
 | G4 | Plot, 3D and alternative fabrication exports. **Resolved upstream:** `kct export-formats` (kicad-tools 0.25.0, kicad-tools #8017) | MFG-03 |
+| G6 | Measure the clearance between two given items. Open since kicad-tools dropped its MCP server (found on 0.39.0, [P-T13]); not yet filed | REV-05, SES-09 |
+| G7 | Look up the design intent recorded for given items (the project-level intent is readable with `kicad_tools.spec.load_spec`). Open for the same reason; not yet filed | REV-06 |
+| G8 | Estimate the length still to route on an unconnected net. Open for the same reason; not yet filed | RTE-01 |
 
 An earlier draft listed a fifth gap, a Freerouting runner. That request was
 already filed as rjwalters/kicad-tools#7991, and it was closed as not planned on
@@ -1747,6 +1785,7 @@ copied.
 | P-T10 | kicad-tools `kct pcb diff --help` and package metadata, kicad-tools 0.24.0, plus kicad-tools #6417 (accessed 2026-10-28) | https://github.com/rjwalters/kicad-tools/issues/6417 | G3 resolved upstream; SES-12 kicad-tools column |
 | P-T11 | kicad-tools #8015 (G1), #8016 (G2) and #8017 (G4), closed as completed on 2026-10-27, with their closing PRs #8022, #8020 and #8018 and release-tag containment in kicad-tools 0.25.0 (accessed 2026-11-14) | https://github.com/rjwalters/kicad-tools/issues/8015 | G1, G2 and G4 resolved upstream |
 | P-T12 | kicad-tools 0.29.0 `kct route` / `kct route-auto` live CLI runs on fresh copies of this repo's `tests/fixtures/selection.kicad_pcb` (2026-11-20; no output argument, `-o` on the board, and explicit `--auto-layers`; recorded in openkonnect #113) | https://github.com/2AMLogic/openkonnect/issues/113 | SES-06 routing write-target and sidecar claims for 0.29.0 |
+| P-T13 | kicad-tools 0.39.0 from PyPI: the installed package's contents and entry points, `kct <command> --help`, and live CLI runs on this repo's fixtures and scratch copies of them (2026-12-29; recorded in openkonnect #264) | https://pypi.org/project/kicad-tools/0.39.0/ | Current kicad-tools citations; SES-06 routing claims for 0.39.0; G6, G7 and G8 |
 
 **Unreachable or not used.**
 - `https://docs.kicad.org/kicad-python/` (2026-10-27) returned a page with no

@@ -274,7 +274,7 @@ def test_file_tools_refuse_an_unsaved_board_as_no_document(tool):
 
         r = run_kct_handoff(
             session,
-            ["route", "{board}", "-o", "{board}"],
+            ["route", "{board}", "-o", "{board}", "--timeout", "0"],
             runner=runner,
             kct="/bin/kct",
             allow_save=True,

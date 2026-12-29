@@ -316,12 +316,13 @@ def _board_index(self: KipyBackend, ref: BoardRef) -> dict[str, Any]:
 def _footprints(self: KipyBackend, ref: BoardRef) -> dict[str, Any]:
     board = self._board(ref)
     fps = []
-    for fp in board.get_footprints():
+    footprints = list(board.get_footprints())
+    for fp in footprints:
         d = _describe(fp, "footprint", {})
         d.update(_footprint_details(fp))
         d["pad_count"] = len(fp.definition.pads)
         fps.append(d)
-    _, outline = _edge_outline(board)
+    _, outline = _edge_outline(board, footprints)
     return {"footprints": fps, "outline_nm": outline}
 
 
@@ -598,7 +599,7 @@ def _pads(self: KipyBackend, ref: BoardRef, refs: list[str] | None = None) -> di
             d.update(_pad_net(p))
             d.update(_pad_geometry(p))
             out.append(d)
-    _, outline = _edge_outline(board)
+    _, outline = _edge_outline(board, footprints)
     return {
         "footprints": fp_refs,
         "pads": out,
