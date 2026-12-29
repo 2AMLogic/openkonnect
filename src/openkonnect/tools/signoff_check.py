@@ -24,6 +24,7 @@ import json
 import os
 import tempfile
 import time
+from pathlib import Path
 from typing import Any
 
 from kicad_tools.cli.runner import find_kicad_cli as find_working_kicad_cli
@@ -37,7 +38,7 @@ from . import findings as F
 from .common import check_str
 from .project_copy import ProjectCopy
 from .quick_check import MAX_FINDINGS, read_report
-from .save_before_external_write import save_before_external_write
+from .save_before_external_write import save_target_board
 
 #: Bounds on the two engines, in seconds. Reported in ``meta``.
 KCT_TIMEOUT_S = 600.0
@@ -45,7 +46,7 @@ KICAD_CLI_TIMEOUT_S = 300.0
 
 DESCRIPTION = (
     "Sign-off check of the saved board with two engines: kicad-tools (kct check) and KiCad's "
-    "own kicad-cli pcb drc with zones refilled. First saves the editor as "
+    "own kicad-cli pcb drc with zones refilled. Targets the first open board and saves it as "
     "save_before_external_write does: allow_save=true is needed when dirty state is unknown, "
     "as on KiCad 10. verdict is pass only if both engines ran with 0 errors, fail if either "
     "found errors, otherwise incomplete: a missing kicad-cli, a failed engine or a check that "
@@ -106,7 +107,7 @@ def _run(
 
 
 def _run_kct(
-    board_path: str, sha256: str, mfr: str | None, runner: Runner, kct: str | None
+    project: ProjectCopy, sha256: str, mfr: str | None, runner: Runner, kct: str | None
 ) -> dict[str, Any]:
     """The ``kct`` engine block of a completed run."""
     kct_path = kct or find_kct()
@@ -116,14 +117,21 @@ def _run_kct(
             "The kct executable (kicad-tools) was not found. Install openkonnect with its "
             "dependencies.",
         )
-    argv = [kct_path, "check", board_path, "--format", "json"]
+    board_dir = Path(project.board).parent
+    sheet, source = project.stage_schematic()
+    # kct shortens paths outside its cwd to a basename. Use a common directory
+    # so its report can identify the exact input even if several sheets share a name.
+    cwd = Path(os.path.commonpath([board_dir, sheet.parent])) if sheet is not None else board_dir
+    argv = [kct_path, "check", project.board, "--format", "json"]
+    if sheet is not None:
+        argv.extend(["--schematic", str(sheet)])
     if mfr is not None:
         argv.append(f"--mfr={mfr}")
     res = _run(
         runner,
         argv,
         KCT_TIMEOUT_S,
-        os.path.dirname(board_path),
+        str(cwd),
         "kct check",
         failed=ErrorCode.KICAD_TOOLS_FAILED,
         not_started=ErrorCode.KICAD_TOOLS_FAILED,
@@ -142,7 +150,20 @@ def _run_kct(
         summary_errors = document["summary"]["errors"]
         if not isinstance(summary_errors, int):
             raise ValueError("summary.errors is not a number")
-        schematic = meta.get("schematic")
+        reported = meta["schematic"]
+        if sheet is None:
+            if reported["path"] is not None or reported["source"] is not None:
+                raise ValueError("kct reported a schematic absent from the source project")
+            if any(sub_checks[name]["status"] != "NOT RUN" for name in ("erc", "lvs")):
+                raise ValueError("kct reported schematic checks without a schematic")
+            schematic = reported
+        else:
+            if (
+                reported["source"] != "--schematic"
+                or reported["path"] != sheet.relative_to(cwd).as_posix()
+            ):
+                raise ValueError("kct did not confirm the staged schematic")
+            schematic = {"path": os.path.relpath(sheet, board_dir), "source": source}
         incomplete_categories = list(meta.get("incomplete_categories") or [])
         project_rules = list(document.get("project_rules") or [])
     except (KeyError, TypeError, AttributeError, ValueError) as e:
@@ -371,13 +392,10 @@ def signoff_check(
         profile = check_str("mfr", mfr)
         if not isinstance(allow_save, bool):
             raise E.invalid_argument("allow_save must be true or false.", allow_save=allow_save)
-        r = session.run_tool(
-            lambda s: save_before_external_write(s, "board", allow_save=allow_save)
-        )
-        ipc_meta = r["meta"]
-        if not r["ok"]:
-            return done({}, r["error"])
-        saved = r["documents"][0]
+        saved = session.run_tool(lambda s: save_target_board(s, allow_save))
+        ipc_meta = saved["meta"]
+        if not saved["ok"]:
+            return done({}, saved["error"])
         board_path, sha256 = saved["path"], saved["sha256"]
 
         run = runner or default_runner
@@ -385,7 +403,7 @@ def signoff_check(
         with tempfile.TemporaryDirectory(prefix="openkonnect-signoff-") as tmp:
             project = ProjectCopy(board_path, sha256, tmp)
             try:
-                kct_block = _run_kct(project.board, sha256, profile, run, kct)
+                kct_block = _run_kct(project, sha256, profile, run, kct)
             except OpenKonnectError as err:
                 if err.code is ErrorCode.INVALID_ARGUMENT:
                     raise  # no such profile: nothing to give a verdict on

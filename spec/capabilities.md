@@ -1538,17 +1538,26 @@ made live.
 - **Sources:** P-R4, P-T5, P-T7.
 - **Status:** built.
 - **As built** (kicad-tools 0.39.0; `kicad-cli` 10.0.9 black-box,
-  2026-12-29): the inputs are `mfr` and `allow_save`. SES-04 runs for the board
-  only; the result gives its action and whether the saved file matched the
-  editor, and says that the schematic's saved state was not verified (KiCad 10
-  cannot show it). Both engines run on a temporary copy of the project whose
-  board has the reported hash, never in the user's directories. The copy holds
+  2026-12-29): the inputs are `mfr` and `allow_save`. The first open board is
+  the target. SES-04 applies save permission only to that board. The result
+  gives its action and whether the saved file matched the editor. KiCad 10
+  cannot verify the schematic's saved state. Both engines run on a temporary
+  copy of the project whose board has the reported hash. The copy holds
   the design files of the board's directory, the parent's `manufacturing/` and
-  `output/`, the whole parent when `project.kct` is there, and sub-sheets below
-  the parent; reported paths are the user's. A file that cannot be copied keeps
-  the verdict from being `pass`, and a project over 5000 files or 512 MiB is
-  `kicad_tools_failed`. The engines are `kct check
-  --format json` (with `--mfr` when given) and `kicad-cli pcb drc
+  `output/`, and the parent's design files when `project.kct` is there.
+  Schematic selection happens in the source project. A matching
+  `project.kct`'s `project.artifacts.schematic` takes precedence over
+  discovery. Relative and absolute declarations inside the copied layout are
+  supported. The selected root, its project settings and its relative
+  sub-sheets are staged. `kct check --schematic` receives the private root,
+  and its report must confirm that selection. The result identifies the source
+  schematic relative to the board directory and gives its selection basis.
+  A missing declared schematic or a sheet outside the mirrored layout stops
+  the schematic checks. Sub-sheet references must be relative for their files
+  to resolve within the copy. A file that cannot be copied keeps the verdict
+  from being `pass`, and a project over 5000 files or 512 MiB is
+  `kicad_tools_failed`. The engines are `kct check --format json`
+  (with `--mfr` when given) and `kicad-cli pcb drc
   --refill-zones --format json --severity-error --severity-warning`;
   `--save-board` and `kct check --refill-zones` are never passed, and `kct
   readiness`, which refills, saves and exports, is not used. `kicad-cli pcb drc`

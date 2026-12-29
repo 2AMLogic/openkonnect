@@ -1519,7 +1519,10 @@ def _signoff_runner(argv: list[str], _timeout: float, _cwd: str | None) -> Comma
                 "clearance": {"state": "checked", "reason": None},
                 "connectivity": {"state": "checked", "reason": None},
             },
-            "meta_checks": {**meta, "schematic": {"path": BOARD_STEM + ".kicad_sch"}},
+            "meta_checks": {
+                **meta,
+                "schematic": {"path": BOARD_STEM + ".kicad_sch", "source": "--schematic"},
+            },
             "findings": [],
         }
         return CommandResult(2, json.dumps(report), "")

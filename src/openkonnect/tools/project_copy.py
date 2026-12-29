@@ -14,9 +14,20 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import shutil
+from pathlib import Path
 from typing import Any
+
+from kicad_tools.core.sheet_properties import sheet_file
+from kicad_tools.sexp import parse_file
+from kicad_tools.spec import load_spec
+from kicad_tools.sync.discover import (
+    SOURCE_PROJECT_KCT,
+    pcb_matches_spec,
+    project_spec_for_pcb,
+    resolve_schematic_for_pcb,
+    resolve_schematic_with_spec,
+)
 
 from ..board_state import file_state
 from ..errors import ErrorCode, OpenKonnectError
@@ -42,43 +53,62 @@ _SUFFIXES = (
     ".csv",
 )
 _NAMES = ("sym-lib-table", "fp-lib-table")
-_SHEET_FILE = re.compile(r'\(property\s+"Sheet ?file"\s+"((?:[^"\\]|\\.)*)"')
 
 
-def _too_large(root: str) -> OpenKonnectError:
+def _too_large(root: Path) -> OpenKonnectError:
     return OpenKonnectError(
         ErrorCode.KICAD_TOOLS_FAILED,
         "The project is too large to copy for the check. Keep the board in a project "
         "directory of its own.",
-        details={"directory": root, "max_files": MAX_FILES, "max_bytes": MAX_BYTES},
+        details={"directory": str(root), "max_files": MAX_FILES, "max_bytes": MAX_BYTES},
     )
+
+
+def _source_schematic(board: Path) -> tuple[Path | None, str | None]:
+    """Use kct's board matching and discovery, but refuse a missing declared schematic."""
+    config = project_spec_for_pcb(board)
+    if config is not None:
+        try:
+            if not config.is_file():
+                raise ValueError("project.kct must be a regular file")
+            if config.stat().st_size > MAX_BYTES:
+                raise _too_large(config.parent)
+            spec = load_spec(config)
+        except (OSError, ValueError) as exc:
+            raise OpenKonnectError(
+                ErrorCode.KICAD_TOOLS_FAILED,
+                "Could not read the project declaration for schematic selection.",
+                details={"path": str(config), "reason": str(exc)},
+            ) from None
+        artifacts = spec.project.artifacts
+        if artifacts and artifacts.schematic and pcb_matches_spec(board, config, spec):
+            return config.parent / artifacts.schematic, SOURCE_PROJECT_KCT
+    return resolve_schematic_with_spec(board, None)
 
 
 class ProjectCopy:
     """The copy of one board's project under ``tmp``."""
 
     def __init__(self, board_path: str, sha256: str, tmp: str) -> None:
-        board_dir = os.path.dirname(os.path.abspath(board_path))
-        #: The directory whose layout the copy mirrors: the board's parent.
-        self.source = os.path.dirname(board_dir)
-        # Keep the directory names: kct treats some of them differently.
-        self.root = os.path.join(os.path.realpath(tmp), os.path.basename(self.source) or "root")
+        board = Path(board_path).resolve()
+        self._schematic = _source_schematic(board)
+        self.source = board.parent.parent
+        # Mirror the board's directory and its parent. kct uses their layout.
+        self.root = Path(tmp).resolve() / (self.source.name or "root")
         self.not_copied: list[str] = []
         self._files = 0
         self._bytes = 0
-        os.makedirs(self.root)
+        self.root.mkdir()
 
-        if os.path.isfile(os.path.join(self.source, "project.kct")):
+        if (self.source / "project.kct").is_file():
             self._tree(self.source)
         else:
-            self._tree(board_dir)
+            self._tree(board.parent)
             for name in ("manufacturing", "output"):
-                self._tree(os.path.join(self.source, name))
-        self._sheets()
+                self._tree(self.source / name)
 
-        self.board = self._target(os.path.join(board_dir, os.path.basename(board_path)))
-        if not os.path.isfile(self.board):
-            self._file(board_path)
+        self._file(board)
+        self.board = str(self._target(board))
         copied = file_state(self.board)["sha256"]
         if copied != sha256:
             raise OpenKonnectError(
@@ -88,75 +118,111 @@ class ProjectCopy:
                 details={"path": board_path, "sha256_before": sha256, "sha256_after": copied},
             )
 
-    def _target(self, path: str) -> str:
-        return os.path.normpath(os.path.join(self.root, os.path.relpath(path, self.source)))
+    def _target(self, path: Path) -> Path:
+        return self.root / path.relative_to(self.source)
 
-    def _file(self, path: str) -> None:
+    def _file(self, path: Path) -> None:
         target = self._target(path)
-        if os.path.exists(target):
+        if target.exists():
             return
         try:
-            size = os.path.getsize(path)
+            if not path.is_file():
+                self.not_copied.append(str(path))
+                return
             self._files += 1
-            self._bytes += size
+            self._bytes += path.stat().st_size
             if self._files > MAX_FILES or self._bytes > MAX_BYTES:
                 raise _too_large(self.source)
-            os.makedirs(os.path.dirname(target), exist_ok=True)
+            target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(path, target)  # follows links: the copy never points back
         except OSError:
-            self.not_copied.append(path)
+            self.not_copied.append(str(path))
 
-    def _tree(self, top: str) -> None:
-        seen: set[str] = set()
+    def _tree(self, top: Path, *, recursive: bool = True) -> None:
+        seen: set[Path] = set()
         for directory, subdirs, names in os.walk(top, followlinks=True):
-            real = os.path.realpath(directory)
-            if real in seen:
-                subdirs[:] = []
+            folder = Path(directory)
+            real = folder.resolve()
+            if real in seen or real == self.root:
+                subdirs.clear()
                 continue
             seen.add(real)
             if len(seen) > MAX_FILES:
                 raise _too_large(top)
-            subdirs[:] = sorted(d for d in subdirs if not d.startswith("."))
-            bundle = "manufacturing" in os.path.relpath(directory, self.source).split(os.sep)
+            subdirs[:] = sorted(d for d in subdirs if not d.startswith(".")) if recursive else []
+            bundle = "manufacturing" in folder.relative_to(self.source).parts
             for name in sorted(names):
                 if bundle or name in _NAMES or name.lower().endswith(_SUFFIXES):
-                    self._file(os.path.join(directory, name))
+                    self._file(folder / name)
 
-    def _sheets(self) -> None:
-        """Copy sub-sheets that lie outside the copied directories.
+    def stage_schematic(self) -> tuple[Path | None, str | None]:
+        """Stage the selected root and its dependencies for kct's explicit input."""
+        sheet, source = self._schematic
+        if sheet is None:
+            # A partial copy (for example, one of two candidate roots) must not
+            # turn ambiguous source discovery into an unintended ERC target.
+            unexpected = resolve_schematic_for_pcb(self.board)
+            if unexpected is not None:
+                raise self._sheet_error(self.original_paths(str(unexpected)))
+            return None, None
 
-        A sheet that cannot be placed in the copy is listed in ``not_copied``,
-        so that ERC without it cannot pass.
-        """
-        queue = []
-        for directory, _, names in os.walk(self.root):
-            queue += [os.path.join(directory, n) for n in names if n.endswith(".kicad_sch")]
-        while queue:
-            sheet = queue.pop()
-            original = os.path.join(self.source, os.path.relpath(sheet, self.root))
-            try:
-                with open(sheet, encoding="utf-8", errors="replace") as f:
-                    refs = _SHEET_FILE.findall(f.read())
-            except OSError:
-                self.not_copied.append(original)
+        # Resolve the directory as the filesystem does (including links and ".."),
+        # keeping the filename used by the schematic's project settings.
+        sheet = sheet.parent.resolve() / sheet.name
+        if not sheet.is_relative_to(self.source) or not sheet.is_file():
+            raise self._sheet_error(sheet)
+        if not self._target(sheet).exists():
+            self._tree(sheet.parent, recursive=sheet.parent != self.source)
+        self._sheets(sheet)
+        return self._target(sheet), source
+
+    @staticmethod
+    def _sheet_error(path: Path | str) -> OpenKonnectError:
+        return OpenKonnectError(
+            ErrorCode.KICAD_TOOLS_FAILED,
+            f"The schematic input {str(path)!r} could not be staged in the private project.",
+            details={"path": str(path)},
+        )
+
+    def _sheets(self, root_sheet: Path) -> None:
+        """Follow only the selected hierarchy. Every sheet must resolve inside the copy."""
+        pending = [root_sheet]
+        seen: set[Path] = set()
+        while pending:
+            sheet = pending.pop()
+            if sheet in seen:
                 continue
-            for ref in refs:
-                if os.path.isabs(ref) or "${" in ref:
-                    continue  # KiCad reads it where it is
-                path = os.path.normpath(os.path.join(os.path.dirname(original), ref))
-                if not os.path.isfile(path) or os.path.exists(self._target(path)):
-                    continue
-                if os.path.relpath(path, self.source).split(os.sep)[0] == os.pardir:
-                    self.not_copied.append(path)
-                    continue
-                self._file(path)
-                queue.append(self._target(path))
+            seen.add(sheet)
+            self._file(sheet)
+            target = self._target(sheet)
+            try:
+                children = parse_file(target).find_children("sheet")
+            except (OSError, ValueError):
+                raise self._sheet_error(sheet) from None
+            for child in children:
+                ref = sheet_file(child)
+                if not ref or os.path.isabs(ref) or "${" in ref:
+                    raise self._sheet_error(ref or sheet)
+                # The same relative reference must land at the corresponding
+                # file in both trees, including when it traverses "..".
+                original = sheet.parent / ref
+                child_path = Path(os.path.abspath(original))
+                if (
+                    not child_path.is_relative_to(self.source)
+                    or not original.is_file()
+                    or not child_path.is_file()
+                    or not child_path.samefile(original)
+                    or self._target(child_path) != Path(os.path.abspath(target.parent / ref))
+                ):
+                    raise self._sheet_error(child_path)
+                pending.append(child_path)
 
     def original_paths(self, value: Any) -> Any:
         """``value`` with the copy's paths replaced by the user's."""
         if isinstance(value, str):
-            escaped = json.dumps(self.root)[1:-1]
-            return value.replace(self.root, self.source).replace(escaped, self.source)
+            root, source = str(self.root), str(self.source)
+            escaped = json.dumps(root)[1:-1]
+            return value.replace(root, source).replace(escaped, json.dumps(source)[1:-1])
         if isinstance(value, dict):
             return {k: self.original_paths(v) for k, v in value.items()}
         if isinstance(value, list):

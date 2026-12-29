@@ -1,13 +1,14 @@
 """REV-02 ``signoff_check`` against a fake PCB editor.
 
 A stub runner plays both engines for the verdict rules and their failures. Some
-tests run the installed ``kct check`` with ``kicad-cli`` stubbed, and one runs
-both real engines when ``kicad-cli`` is installed (it is not in CI).
+tests run the installed ``kct check`` with ``kicad-cli`` stubbed. Installed-engine
+tests exercise both binaries when ``kicad-cli`` is available.
 """
 
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import anyio
@@ -21,7 +22,7 @@ from openkonnect.tools import project_copy
 from openkonnect.tools import signoff_check as S
 from openkonnect.tools.signoff_check import signoff_check
 
-from .conftest import ZONES_BOARD, make_session
+from .conftest import FIXTURE_BOARD, SELECTION_BOARD, ZONES_BOARD, make_session
 from .file_sync_fakes import (
     CODES,
     EDITED_TEXT,
@@ -31,6 +32,7 @@ from .file_sync_fakes import (
     connection_cases,
     sha,
 )
+from .live import test_live_signoff_check as live_signoff
 
 KCT = "/opt/bin/kct"
 CLI = "/opt/bin/kicad-cli"
@@ -41,6 +43,7 @@ META = ("drc", "erc", "lvs", "manifest")
 def project(tmp_path):
     d = tmp_path / "proj"
     d.mkdir()
+    (d / "demo.kicad_sch").write_text("(kicad_sch)")
     return d, board_on_disk(d, FILE_TEXT)
 
 
@@ -61,6 +64,7 @@ def kct_report(
     sub: dict[str, str] | None = None,
     blocking: list[str] | None = None,
     coverage: dict | None = None,
+    schematic: dict | None = None,
     **changes,
 ) -> dict:
     meta = {name: {"status": "PASSED", "detail": f"{name} detail"} for name in META}
@@ -77,7 +81,10 @@ def kct_report(
             "coverage_blocking_unknown": blocking or [],
         },
         "coverage": coverage or {"clearance": {"state": "checked", "reason": None}},
-        "meta_checks": {**meta, "schematic": {"path": "demo.kicad_sch", "source": "sibling"}},
+        "meta_checks": {
+            **meta,
+            "schematic": schematic or {"path": "demo.kicad_sch", "source": "--schematic"},
+        },
         "findings": [finding("error")] * errors,
     }
     document.update(changes)
@@ -123,8 +130,14 @@ class Engines:
         if isinstance(plan, CommandResult):
             return plan
         if name == "kct":
-            out = plan if isinstance(plan, str) else json.dumps(kct_report(argv[2], **plan))
-            return CommandResult(0, out, "")
+            if not isinstance(plan, str):
+                if "--schematic" in argv:
+                    sheet = Path(argv[argv.index("--schematic") + 1])
+                    reported = {"path": sheet.relative_to(cwd).as_posix(), "source": "--schematic"}
+                else:
+                    reported = {"path": None, "source": None}
+                plan = json.dumps(kct_report(argv[2], schematic=reported, **plan))
+            return CommandResult(0, plan, "")
         text = plan if isinstance(plan, str) else json.dumps(plan)
         Path(argv[argv.index("-o") + 1]).write_text(text)
         return CommandResult(0, "Found 0 violations\n", "")
@@ -287,7 +300,17 @@ def test_neither_engine_is_told_to_write_the_board(project):
     cli = engines.argv["cli"]
     board = cli[-1]
     assert board != ref.path and Path(board).name == "demo.kicad_pcb"
-    assert engines.argv["kct"] == [KCT, "check", board, "--format", "json", "--mfr=pcbway"]
+    sheet = str(Path(board).with_suffix(".kicad_sch"))
+    assert engines.argv["kct"] == [
+        KCT,
+        "check",
+        board,
+        "--format",
+        "json",
+        "--schematic",
+        sheet,
+        "--mfr=pcbway",
+    ]
     assert cli[:4] == [CLI, "pcb", "drc", "--refill-zones"]
     assert "--save-board" not in cli
     assert Path(cli[cli.index("-o") + 1]).parent != d
@@ -331,6 +354,22 @@ def test_allow_save_saves_first_and_checks_the_saved_board(project):
     assert r["ok"], r
     assert r["editor"]["action"] == "saved"
     assert r["pcb_sha256"] == sha(EDITED_TEXT) == sha(Path(ref.path).read_text())
+
+
+@pytest.mark.parametrize("target_editor", [FILE_TEXT, EDITED_TEXT], ids=["clean", "dirty"])
+def test_save_permission_only_applies_to_the_checked_board(project, target_editor):
+    d, target = project
+    work_text = FILE_TEXT.replace("pcbnew", "work")
+    work = board_on_disk(d, work_text, name="work")
+    # The fake editor holds target_editor for both documents, so work is dirty.
+    fake = SyncFake(target, editor=target_editor, open_boards=[[target, work]])
+
+    r = check(target, fake=fake, allow_save=True)
+
+    assert r["ok"] and r["board"]["path"] == target.path, r
+    assert r["editor"]["action"] == ("none" if target_editor == FILE_TEXT else "saved")
+    assert r["pcb_sha256"] == sha(target_editor)
+    assert Path(work.path).read_bytes() == work_text.encode()
 
 
 def test_an_unconfirmed_match_is_said(project):
@@ -542,7 +581,7 @@ def test_engine_writes_stay_in_the_copy(project, result):
 def test_the_copy_holds_the_project_and_is_removed(project):
     d, ref = project
     parent = d.parent
-    (parent / "project.kct").write_text("kct")
+    (parent / "project.kct").write_text("project: {name: demo}")
     (parent / "schematics" / "sheets").mkdir(parents=True)
     (parent / "schematics" / "main.kicad_sch").write_text("sch")
     (parent / "manufacturing").mkdir()
@@ -589,8 +628,10 @@ def test_the_parent_is_not_copied_without_a_project_file(project):
 def test_a_sheet_beside_the_project_directory_is_copied(project):
     d, ref = project
     (d.parent / "shared").mkdir()
-    (d.parent / "shared" / "psu.kicad_sch").write_text("sheet")
-    (d / "demo.kicad_sch").write_text('(property "Sheetfile" "../shared/psu.kicad_sch")')
+    (d.parent / "shared" / "psu.kicad_sch").write_text("(kicad_sch)")
+    (d / "demo.kicad_sch").write_text(
+        '(kicad_sch (sheet (property "Sheetfile" "../shared/psu.kicad_sch")))'
+    )
     found: list[bool] = []
 
     def look(argv):
@@ -606,12 +647,15 @@ def test_a_sheet_that_cannot_be_copied_is_never_a_pass(tmp_path):
     d.mkdir(parents=True)
     ref = board_on_disk(d, FILE_TEXT)
     (tmp_path / "far.kicad_sch").write_text("sheet")
-    (d / "demo.kicad_sch").write_text('(property "Sheetfile" "../../far.kicad_sch")')
+    (d / "demo.kicad_sch").write_text(
+        '(kicad_sch (sheet (property "Sheetfile" "../../far.kicad_sch")))'
+    )
 
     r = check(ref)
 
     assert r["verdict"] == "incomplete", r
-    assert any("far.kicad_sch" in reason for reason in r["reasons"])
+    assert r["error"]["details"]["path"] == str(tmp_path / "far.kicad_sch")
+    assert not r["engines"]["kct"]["ran"]
 
 
 def test_reported_paths_are_the_users(project):
@@ -660,6 +704,136 @@ def zones(tmp_path):
     return d, board_on_disk(d, Path(ZONES_BOARD).read_text(encoding="utf-8"))
 
 
+# Each sheet is valid. Only the declared root has a dangling label (one ERC error).
+_SHEET = """(kicad_sch (version 20250114) (generator "eeschema")
+  (uuid d7eea461-a682-4215-9876-aa418b31ed73) (paper "A4") (lib_symbols)
+  {label}
+  (sheet_instances (path "/" (page "1"))))
+"""
+_LABEL = """(label "DANGLING" (at 50 50 0) (effects (font (size 1.27 1.27)))
+    (uuid df20b8cc-1cc0-4e58-805b-63c97bbde30e))"""
+
+
+@pytest.fixture(params=["relative", "absolute"])
+def declared_schematic(tmp_path, request):
+    pcb = tmp_path / "pcb"
+    pcb.mkdir()
+    ref = board_on_disk(pcb, Path(FIXTURE_BOARD).read_text())
+    (pcb / "demo.kicad_sch").write_text(_SHEET.format(label=""))
+    # The relative declaration reaches outside the board directory. An absolute
+    # declaration inside it still points outside a verbatim copy of project.kct.
+    sheets = (tmp_path if request.param == "relative" else pcb) / "schematics"
+    sheets.mkdir()
+    sheet = sheets / "main.kicad_sch"
+    sheet.write_text(_SHEET.format(label=_LABEL))
+    sheet.with_suffix(".kicad_pro").write_text('{"meta": {"version": 1}}')
+    declared = os.path.relpath(sheet, pcb) if request.param == "relative" else str(sheet)
+    (pcb / "project.kct").write_text(
+        f"project:\n  name: sign-off fixture\n  artifacts:\n    schematic: {json.dumps(declared)}\n"
+    )
+    return ref, sheet
+
+
+def test_stages_the_declared_sheet_and_its_project(declared_schematic):
+    ref, sheet = declared_schematic
+
+    def inspect_copy(argv):
+        staged = Path(argv[argv.index("--schematic") + 1])
+        assert staged != sheet
+        assert staged.read_bytes() == sheet.read_bytes()
+        assert staged.with_suffix(".kicad_pro").is_file()
+        return {}
+
+    engines = Engines(kct=inspect_copy)
+    r = check(ref, engines)
+
+    assert r["ok"] and r["verdict"] == "pass", r
+    argv = engines.argv["kct"]
+    assert not Path(argv[argv.index("--schematic") + 1]).exists()
+    assert r["schematic"]["read"] == {
+        "path": os.path.relpath(sheet, Path(ref.path).parent),
+        "source": "project.kct",
+    }
+
+
+def test_missing_declared_sheet_never_falls_back_to_the_sibling(declared_schematic):
+    ref, sheet = declared_schematic
+    sheet.unlink()
+    engines = Engines()
+    r = check(ref, engines)
+    assert set(engines.argv) == {"cli"}
+    assert r["error"]["code"] == "kicad_tools_failed"
+    assert r["error"]["details"]["path"] == str(sheet)
+    assert r["verdict"] == "incomplete"
+
+
+@pytest.mark.parametrize(
+    "reported",
+    [
+        {"path": "demo.kicad_sch", "source": "sibling"},
+        {"path": "other/demo.kicad_sch", "source": "--schematic"},
+    ],
+)
+def test_report_for_a_different_schematic_is_rejected(project, reported):
+    ref = project[1]
+    meta = kct_report(ref.path)["meta_checks"]
+    meta["schematic"] = reported
+    assert_engine_failed(check(ref, Engines({"meta_checks": meta})), "kct", "kicad_tools_failed")
+
+
+def test_parent_declaration_for_a_different_board_preserves_sibling_discovery(project):
+    d, ref = project
+    (d.parent / "project.kct").write_text(
+        "project: {name: other, artifacts: {pcb: other.kicad_pcb, schematic: other.kicad_sch}}"
+    )
+    (d.parent / "other.kicad_sch").write_text("(kicad_sch)")
+    r = check(ref)
+    assert r["ok"] and r["schematic"]["read"] == {"path": "demo.kicad_sch", "source": "sibling"}
+
+
+def test_root_outside_the_copied_layout_stops_kct(tmp_path):
+    board_dir = tmp_path / "project" / "pcb"
+    board_dir.mkdir(parents=True)
+    ref = board_on_disk(board_dir)
+    external = tmp_path / "external.kicad_sch"
+    external.write_text("(kicad_sch)")
+    (board_dir / "project.kct").write_text(
+        "project: {name: demo, artifacts: {schematic: ../../external.kicad_sch}}"
+    )
+    engines = Engines()
+    r = check(ref, engines)
+    assert set(engines.argv) == {"cli"}
+    assert r["error"]["code"] == "kicad_tools_failed"
+    assert r["error"]["details"]["path"] == str(external)
+    assert r["verdict"] == "incomplete"
+
+
+@pytest.mark.skipif(S.find_kicad_cli() is None, reason="kicad-cli is not installed")
+def test_installed_engines_check_the_declared_sheet_in_private(declared_schematic, tmp_path):
+    ref, sheet = declared_schematic
+
+    def contents():
+        return {
+            path.relative_to(tmp_path): path.read_bytes()
+            for path in tmp_path.rglob("*")
+            if path.is_file()
+        }
+
+    before = contents()
+    r = signoff_check(make_session(SyncFake(ref)))
+
+    assert contents() == before
+    assert r["ok"] and r["verdict"] == "fail", r
+    assert r["engines"]["kicad_cli"]["ran"]
+    sub = r["engines"]["kct"]["sub_checks"]
+    assert sub["erc"]["status"] == "FAILED" and "1 error" in sub["erc"]["detail"]
+    assert sub["lvs"]["status"] == "FAILED"
+    assert r["schematic"]["read"] == {
+        "path": os.path.relpath(sheet, Path(ref.path).parent),
+        "source": "project.kct",
+    }
+
+
 def test_real_kct_without_schematic_or_bundle_is_never_a_pass(zones):
     d, ref = zones
     r = check(ref, real_kct, kct=None)
@@ -698,6 +872,50 @@ def test_both_installed_engines_leave_the_project_as_it_was(zones):
     assert r["engines"]["kicad_cli"]["version"].startswith("10.")
     assert r["verdict"] in ("incomplete", "fail")
     assert {p.name: p.read_bytes() for p in d.iterdir()} == before
+
+
+# Exercise the live-test body with the same fake IPC backend as the tool tests.
+
+
+def test_live_test_preserves_an_unverified_editor_edit(tmp_path, monkeypatch):
+    data = Path(SELECTION_BOARD).read_text()
+    ref = board_on_disk(tmp_path, data, name="selection")
+    edited = data.replace("(title ", '(comment 1 "unsaved") (title ', 1)
+    assert edited != data
+    fake = SyncFake(ref, editor=edited)
+    monkeypatch.setattr(live_signoff, "find_kicad_cli", lambda: CLI)
+    session = make_session(fake)
+    session.require_reachable()  # the live harness passes an already connected session
+    with pytest.raises(pytest.skip.Exception, match="could not confirm"):
+        live_signoff.test_live_signoff_check(session)
+    assert Path(ref.path).read_text() == data and fake.editor == edited
+    assert not {"save_board", "revert_board"}.intersection(fake.calls)
+
+
+def test_live_test_preserves_a_save_during_the_check(tmp_path, monkeypatch):
+    data = Path(SELECTION_BOARD).read_text()
+    ref = board_on_disk(tmp_path, data, name="selection")
+    fake = SyncFake(ref)
+    edited = data + "\n"
+
+    def concurrent_save(argv):
+        fake.editor = edited
+        Path(ref.path).write_text(edited)
+        return cli_report(source="selection.kicad_pcb")
+
+    def run(session, **kw):
+        return signoff_check(
+            session, runner=Engines(cli=concurrent_save), kct=KCT, kicad_cli=CLI, **kw
+        )
+
+    monkeypatch.setattr(live_signoff, "find_kicad_cli", lambda: CLI)
+    monkeypatch.setattr(live_signoff, "signoff_check", run)
+    session = make_session(fake)
+    session.require_reachable()
+    with pytest.raises(AssertionError, match="stale_input"):
+        live_signoff.test_live_signoff_check(session)
+    assert Path(ref.path).read_text() == fake.editor == edited
+    assert not {"save_board", "revert_board"}.intersection(fake.calls)
 
 
 # -- through MCP ---------------------------------------------------------------------
