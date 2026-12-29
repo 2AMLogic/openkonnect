@@ -1,6 +1,6 @@
 """SES-11 ``snapshot_board``: capture the open board to a file without saving it.
 
-Three parts, so that SES-12 and LAY-18 can reuse the first two:
+Three parts, so that SES-12, LAY-18 and REV-01 can reuse the first two:
 
 * :func:`capture_board` reads the editor's native-format text (unsaved changes
   included) and compares it with the saved file. It runs inside

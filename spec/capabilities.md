@@ -1497,6 +1497,24 @@ made live.
 - **Failure modes:** `kicad_tools_failed`. Sub-checks that did not run are
   reported as not run (C-5).
 - **Sources:** P-R4, P-T5, P-T7.
+- **Status:** built.
+- **As built** (kicad-tools 0.29.0): the inputs are `mfr` (`kct check --mfr`)
+  and `only` (`kct check --only`; `physical_copper_gap`, which needs a distance,
+  is refused). An unknown name is `invalid_argument` with the accepted names.
+  The result has `signoff: false`, the snapshot ID, the manufacturer profile
+  used, `checks_run`, `not_run` (each check `kct` reports as skipped or unknown,
+  including those `only` left out, and each meta check that is `NOT RUN`, with
+  its reason) and `verdict` `fail` or `incomplete` (`pass` only if nothing is
+  left not run). `schema_version`, `pcb_sha256` and `findings` sit at the top
+  level, so the whole result is SES-09's input. At most 100 findings are listed,
+  unwaived errors first, with `truncated` and `counts` over the full set. The
+  snapshot is temporary and removed on every path. Only `.kicad_pro` and
+  `.kicad_dru` go with it, so the project's schematic (ERC and LVS are not
+  run), `fab_profile.json`, `project.kct`, waivers and other sidecars are not
+  read; without `mfr`, `kct`'s own default profile applies. Zones are checked
+  as filled in the editor; `--refill-zones`, which rewrites the file, is never
+  passed. `kct check` is bounded at 120 s (`timeout`). A crash or unreadable
+  output is `kicad_tools_failed`. Not yet run against a live KiCad.
 
 ### REV-02 `signoff_check`
 - **Class:** file-level · **kicad-tools:** already in kicad-tools (`kct check

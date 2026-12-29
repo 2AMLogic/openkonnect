@@ -79,7 +79,7 @@ def test_traces_carry_authentic_openkonnect_envelopes(tmp_path: Path):
     data = json.loads((dist / "assets" / "workbench-data.json").read_text(encoding="utf-8"))
 
     assert len(data["traces"]) == 5
-    seen_codes: set[str] = set()
+    failed_steps: set[tuple[str, int, str]] = set()
     seen_ipc_disabled_probe = False
     seen_clean_handoff = False
 
@@ -91,7 +91,7 @@ def test_traces_carry_authentic_openkonnect_envelopes(tmp_path: Path):
             assert "timeout_s" in resp.get("meta", {})
             if not resp["ok"]:
                 err = resp["error"]
-                seen_codes.add(err["code"])
+                failed_steps.add((trace["id"], step["step_num"], err["code"]))
                 assert isinstance(err["message"], str) and err["message"]
                 assert isinstance(err["retryable"], bool)
             if step["tool"] == "session_status" and resp.get("state") == "ipc_disabled":
@@ -105,7 +105,12 @@ def test_traces_carry_authentic_openkonnect_envelopes(tmp_path: Path):
                 seen_clean_handoff = True
                 assert [s["step"] for s in resp["steps"]] == [1, 2, 3, 4, 5, 6, 7]
 
-    assert {"kicad_not_running", "dirty_state_unknown", "document_dirty"} <= seen_codes
+    # Only the deliberate diagnostic steps may fail; anything else is a broken demo.
+    assert failed_steps == {
+        ("trace-04-handoff", 1, "dirty_state_unknown"),
+        ("trace-04-handoff", 3, "document_dirty"),
+        ("trace-05-diagnostics", 1, "kicad_not_running"),
+    }
     assert seen_ipc_disabled_probe, "expected an ipc_disabled diagnostic trace step"
     assert seen_clean_handoff, "expected a clean 7-step run_kct_handoff reload trace step"
 
