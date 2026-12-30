@@ -38,7 +38,7 @@ def test_summary_counts_layers_outline_and_dirty():
 
 
 def test_summary_without_outline():
-    data = dict(CANNED_BOARD, outline_nm=None, edge_cuts_shapes=0)
+    data = dict(CANNED_BOARD, outline_nm=None)
     backend = FakeBackend(open_boards=[[board_ref()]], board_data=data)
     r = make_session(backend).run_tool(board_summary)
     assert r["ok"] is True

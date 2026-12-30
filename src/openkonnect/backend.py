@@ -362,7 +362,7 @@ class KipyBackend:
         nets = [n for n in board.get_nets() if n.name]
 
         footprints = list(board.get_footprints())
-        edge, outline = _edge_outline(board, footprints)
+        _, outline = _edge_outline(board, footprints)
 
         return {
             "title_block": title_block,
@@ -375,7 +375,6 @@ class KipyBackend:
             "vias": len(board.get_vias()),
             "zones": len(zones),
             "rule_areas": sum(1 for z in zones if z.type == ZoneType.ZT_RULE_AREA),
-            "edge_cuts_shapes": len(edge),
             "outline_nm": outline,
         }
 
