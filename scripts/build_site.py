@@ -1061,7 +1061,6 @@ class WorkbenchBackend:
             "vias": len(vias),
             "zones": len(zones),
             "rule_areas": sum(1 for z in zones if z["kind"] == "rule_area"),
-            "edge_cuts_shapes": 12,
             "outline_nm": self.model["outline_nm"],
         }
 

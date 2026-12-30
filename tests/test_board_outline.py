@@ -148,7 +148,7 @@ def test_the_no_edge_cuts_wording_is_the_one_board_summary_uses():
     """The two tools must not disagree about the same board (#88)."""
     backend = FakeBackend(
         open_boards=[[board_ref()]],
-        board_data=lambda _ref: dict(CANNED_BOARD, edge_cuts_shapes=0, outline_nm=None),
+        board_data=lambda _ref: dict(CANNED_BOARD, outline_nm=None),
     )
     summary = make_session(backend).run_tool(board_summary)
     assert summary["ok"] is True, summary

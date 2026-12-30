@@ -59,7 +59,6 @@ CANNED_BOARD = {
     "vias": 2,
     "zones": 2,
     "rule_areas": 1,
-    "edge_cuts_shapes": 4,
     "outline_nm": {
         "x0_nm": 100_000_000,
         "y0_nm": 50_000_000,

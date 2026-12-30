@@ -470,8 +470,8 @@ def test_footprints_already_read_are_not_asked_for_again():
 
 def test_board_summary_on_the_fp_edge_board_matches_kct_origin():
     def data(_ref):
-        edge, o = _edge_outline(_fp_edge_board(rect(100, 50, 130, 70)))
-        return dict(CANNED_BOARD, edge_cuts_shapes=len(edge), outline_nm=o)
+        _, outline = _edge_outline(_fp_edge_board(rect(100, 50, 130, 70)))
+        return dict(CANNED_BOARD, outline_nm=outline)
 
     backend = FakeBackend(open_boards=[[board_ref()]], board_data=data)
     r = make_session(backend).run_tool(board_summary)
@@ -501,8 +501,8 @@ def _fixture_board() -> Board:
 
 def test_board_summary_reports_the_geometric_outline():
     def data(_ref):
-        edge, o = _edge_outline(_fixture_board())
-        return dict(CANNED_BOARD, edge_cuts_shapes=len(edge), outline_nm=o)
+        _, outline = _edge_outline(_fixture_board())
+        return dict(CANNED_BOARD, outline_nm=outline)
 
     backend = FakeBackend(open_boards=[[board_ref()]], board_data=data)
     r = make_session(backend).run_tool(board_summary)
