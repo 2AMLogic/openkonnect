@@ -9,8 +9,21 @@ Maintained by the Loom Guide role; entries are appended automatically.
 
 - [2026-10](work_log/WORK_LOG_2026-10.md)
 
+### 2026-12-30
+
+- **PR #282**: Remove unused Edge.Cuts count from board summary data
+- **PR #278**: Build signoff_check (REV-02): the two-engine verdict on the saved board
+- **Issue #255** (closed): Remove unused edge_cuts_shapes field from board_summary backend data
+- **Issue #271** (closed): Build signoff_check (REV-02): the two-engine verdict on the saved board
+- **Issue #270** (closed): Build mistake_scan (REV-04): common design mistakes on the open board, unsaved edits included
+
 ### 2026-12-29
 
+- **PR #275**: Report placement problems on a snapshot of the open board (PLC-01)
+- **PR #279**: Add fab_cost_estimate (MFG-04, partly built): cost estimate for the open board
+- **PR #277**: Add mistake_scan (REV-04): common design mistakes on the open board
+- **Issue #273** (closed): Build placement_report (PLC-01): list and score placement problems on the open board
+- **Issue #272** (closed): Build fab_cost_estimate (MFG-04): an itemised cost estimate for the open board
 - **PR #267**: Add quick_check (REV-01): design-rule findings for the open board
 - **PR #268**: Raise the kicad-tools pin to 0.39 (#264)
 - **PR #265**: Add render_board (LAY-18): an image of the open board, unsaved changes included
@@ -247,15 +260,4 @@ Maintained by the Loom Guide role; entries are appended automatically.
 ### 2026-11-04
 
 - **PR #67**: Resync Loom 0.19.1227 → 0.19.1263 ahead of fleet admission
-
-### 2026-10-30
-
-- **Issue #65** (closed): Small follow-ups from the PR #64 review: --resume test value, .kicad_prl in the _Nlayer doc row, --o on route
-- **PR #66**: Refuse --o in run_kct_handoff; --resume test value; handoff doc fixes (#65)
-- **Issue #63** (closed): run_kct_handoff: kct route without -o writes <stem>_routed.kicad_pcb, not the open board
-- **PR #64**: Require -o {board} for kct route and route-auto in run_kct_handoff
-- **Issue #59** (closed): run_kct_handoff accepts flags that write the output elsewhere (kct route --auto-layers reports success, board unrouted)
-- **PR #62**: Refuse kct flags that write somewhere other than the open board
-- **Issue #60** (closed): Small tidy-ups: gitignore snippet for conditional kct files, a long doc line, GIT_*_PATHSPECS in the hygiene test
-- **PR #61**: Tidy the kct gitignore snippet, long doc lines and hygiene-test git env
 

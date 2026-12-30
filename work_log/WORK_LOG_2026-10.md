@@ -2,6 +2,17 @@
 
 Sections moved byte-for-byte from [WORK_LOG.md](../WORK_LOG.md) by `loom-daemon work-docs archive`.
 
+### 2026-10-30
+
+- **Issue #65** (closed): Small follow-ups from the PR #64 review: --resume test value, .kicad_prl in the _Nlayer doc row, --o on route
+- **PR #66**: Refuse --o in run_kct_handoff; --resume test value; handoff doc fixes (#65)
+- **Issue #63** (closed): run_kct_handoff: kct route without -o writes <stem>_routed.kicad_pcb, not the open board
+- **PR #64**: Require -o {board} for kct route and route-auto in run_kct_handoff
+- **Issue #59** (closed): run_kct_handoff accepts flags that write the output elsewhere (kct route --auto-layers reports success, board unrouted)
+- **PR #62**: Refuse kct flags that write somewhere other than the open board
+- **Issue #60** (closed): Small tidy-ups: gitignore snippet for conditional kct files, a long doc line, GIT_*_PATHSPECS in the hygiene test
+- **PR #61**: Tidy the kct gitignore snippet, long doc lines and hygiene-test git env
+
 ### 2026-10-29
 
 - **Issue #54** (closed): Document the files kct route writes beside the board during a handoff
