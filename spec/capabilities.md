@@ -1570,10 +1570,12 @@ made live.
   copy of the project whose board has the reported hash. The copy holds
   the design files of the board's directory, the parent's `manufacturing/` and
   `output/`, the parent's design files when `project.kct` is there, and the
-  board's project-local 3D models. A model that resolves differently on the
-  copy is listed as not copied. Artifact paths in the copied `project.kct` that
-  point into the project are rewritten to name the copy, and the board must
-  match the declaration as it did before.
+  board's project-local 3D models. When two directory paths lead to the same
+  files, the copy keeps the files at both paths. A directory link back to an
+  ancestor is listed as not copied, as is a model that resolves differently on
+  the copy. Artifact paths in the copied `project.kct` that point into the
+  project are rewritten to name the copy, and the board must match the
+  declaration as it did before.
   Schematic selection happens in the source project. A matching
   `project.kct`'s `project.artifacts.schematic` takes precedence over
   discovery. Relative and absolute declarations inside the copied layout are

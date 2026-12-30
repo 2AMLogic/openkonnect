@@ -208,15 +208,21 @@ class ProjectCopy:
             self.not_copied.append(str(path))
 
     def _tree(self, top: Path, *, recursive: bool = True) -> None:
-        seen: set[Path] = set()
+        resolved: dict[Path, Path] = {}
         for directory, subdirs, names in os.walk(top, followlinks=True):
             folder = Path(directory)
             real = folder.resolve()
-            if real in seen or real == self.root:
+            if real == self.root:
                 subdirs.clear()
                 continue
-            seen.add(real)
-            if len(seen) > MAX_FILES:
+            # Sibling aliases need a copy at each path. Only a return to an
+            # ancestor of this path would recurse into a directory cycle.
+            if any(resolved.get(parent) == real for parent in folder.parents):
+                self.not_copied.append(str(folder))
+                subdirs.clear()
+                continue
+            resolved[folder] = real
+            if len(resolved) > MAX_FILES:
                 raise _too_large(top)
             subdirs[:] = sorted(d for d in subdirs if not d.startswith(".")) if recursive else []
             bundle = "manufacturing" in folder.relative_to(self.source).parts

@@ -613,6 +613,38 @@ def test_the_copy_holds_the_project_and_is_removed(project):
     assert not kct_board.exists()
 
 
+def test_directory_alias_preserves_custom_rules_at_both_paths(tmp_path):
+    pcb = tmp_path / "project" / "pcb"
+    pcb.mkdir(parents=True)
+    ref = board_on_disk(pcb)
+    (pcb.parent / "project.kct").write_text(
+        "project: {name: demo, artifacts: {pcb: pcb/demo.kicad_pcb}}"
+    )
+    (pcb.parent / "alias").symlink_to("pcb", target_is_directory=True)
+    rules = pcb / "demo.kicad_dru"
+    rules.write_text('(version 1)\n(rule "wide tracks" (constraint track_width (min 1mm)))\n')
+    staging = tmp_path / "staging"
+    staging.mkdir()
+
+    copy = project_copy.ProjectCopy(ref.path, file_state(ref.path)["sha256"], str(staging))
+
+    for staged in (Path(copy.board).with_suffix(".kicad_dru"), copy.root / "alias" / rules.name):
+        assert staged.read_bytes() == rules.read_bytes()
+        assert not staged.samefile(rules)
+    assert copy.not_copied == []
+
+
+def test_directory_cycle_prevents_a_passing_verdict(project):
+    pcb, ref = project
+    cycle = pcb / "back"
+    cycle.symlink_to(".", target_is_directory=True)
+
+    result = check(ref)
+
+    assert result["verdict"] == "incomplete", result
+    assert any(str(cycle) in reason for reason in result["reasons"])
+
+
 def test_the_parent_is_not_copied_without_a_project_file(project):
     d, ref = project
     (d.parent / "elsewhere").mkdir()
