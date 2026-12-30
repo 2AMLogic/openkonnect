@@ -57,16 +57,17 @@ def test_build_site_includes_every_registered_mcp_tool(tmp_path: Path):
     data = json.loads((dist / "assets" / "workbench-data.json").read_text(encoding="utf-8"))
     index_html = (dist / "index.html").read_text(encoding="utf-8")
 
-    # Every registered Phase 0 MCP tool must appear in live_tools, traces & HTML.
+    # Every registered MCP tool must appear in live_tools, traces & HTML.
     registered = _registered_mcp_tool_names()
     assert summary["live_tools"] == len(registered)
     introspected_names = {t["name"] for t in data["live_tools"]}
     assert introspected_names == registered
 
-    trace_tools = {step["tool"] for trace in data["traces"] for step in trace["steps"]}
-    assert registered <= trace_tools, (
-        f"registered tools missing from interactive simulator traces: {registered - trace_tools}"
-    )
+    catalog = {(tool["name"], tool["spec_id"]) for tool in data["live_tools"]}
+    trace_tools = {
+        (step["tool"], step["spec_id"]) for trace in data["traces"] for step in trace["steps"]
+    }
+    assert catalog <= trace_tools, f"missing tool/spec pairs in traces: {catalog - trace_tools}"
 
     for tool_name in registered:
         assert tool_name in index_html, f"{tool_name} missing from generated index.html"

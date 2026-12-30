@@ -28,7 +28,13 @@ from ..board_state import (
 )
 from ..errors import ErrorCode, OpenKonnectError
 from ..session import Session
-from .common import inferred_schematic, open_boards_or_fail, parse_documents
+from .common import (
+    inferred_schematic,
+    open_boards_or_fail,
+    parse_documents,
+    require_board,
+    require_saved,
+)
 
 DESCRIPTION = (
     "Before a file-based tool (kct) touches a board open in KiCad, make the file on disk "
@@ -98,15 +104,39 @@ def save_before_external_write(
             }
         )
 
+    if want_board:
+        results.extend(_save_boards(session, boards, allow_save))
+
+    return {
+        "documents": results,
+        "allow_save": allow_save,
+        "schematic_unverified_ok": schematic_unverified_ok,
+        "next": "Run the file-based tool, then call sync_from_disk with expected_hash (the "
+        "file SHA-256 after the tool ran) and editor_hash (editor_sha256 from this result). "
+        "editor_hash can only detect an edit made in KiCad since; it cannot prove the board "
+        "clean. run_kct_handoff runs these steps and checks its own save itself.",
+    }
+
+
+def save_target_board(session: Session, allow_save: bool) -> dict[str, Any]:
+    """SES-04 for the first open board, using the same IPC handle through the save."""
+    ref = require_board(session)
+    require_saved(ref)
+    return _save_boards(session, [ref], allow_save)[0]
+
+
+def _save_boards(
+    session: Session, boards: list[BoardRef], allow_save: bool
+) -> list[dict[str, Any]]:
+    results: list[dict[str, Any]] = []
     # Phase 1: decide every board's state before acting, so a refusal saves nothing.
     plans: list[tuple[BoardRef, dict[str, Any], DirtyState]] = []
-    if want_board:
-        for ref in boards:
-            before = file_state(ref.path)
-            # A clean state counts only if it was proven on the bytes whose hash
-            # this result reports as sha256 (issue #37).
-            ds = bind_to_file(board_dirty_state(session, ref), before["sha256"])
-            plans.append((ref, before, ds))
+    for ref in boards:
+        before = file_state(ref.path)
+        # A clean state counts only if it was proven on the bytes whose hash
+        # this result reports as sha256 (issue #37).
+        ds = bind_to_file(board_dirty_state(session, ref), before["sha256"])
+        plans.append((ref, before, ds))
 
     protected = [(ref, ds) for ref, _, ds in plans if ds.must_protect]
     if protected and not allow_save:
@@ -197,12 +227,4 @@ def save_before_external_write(
         )
         results.append(rec)
 
-    return {
-        "documents": results,
-        "allow_save": allow_save,
-        "schematic_unverified_ok": schematic_unverified_ok,
-        "next": "Run the file-based tool, then call sync_from_disk with expected_hash (the "
-        "file SHA-256 after the tool ran) and editor_hash (editor_sha256 from this result). "
-        "editor_hash can only detect an edit made in KiCad since; it cannot prove the board "
-        "clean. run_kct_handoff runs these steps and checks its own save itself.",
-    }
+    return results

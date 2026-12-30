@@ -12,10 +12,13 @@ Selection and findings (#5): ``get_selection`` (SES-08, read-only) and
 ``design_rules`` (LAY-09), read-only, from the saved project files.
 ``snapshot_board`` (SES-11) writes new files only: the editor and the saved
 board are untouched. ``compare_with_disk`` (SES-12) and ``render_board``
-(LAY-18) are read-only: they remove the temporary files they use, as do
-``quick_check`` (REV-01), ``placement_report`` (PLC-01), design-rule findings
-for the open board, ``mistake_scan`` (REV-04), its common design mistakes, and
-``fab_cost_estimate`` (MFG-04, partly built), a cost estimate.
+(LAY-18) are read-only and remove their temporary files. On a temporary
+snapshot of the open board, ``quick_check`` (REV-01) reports design-rule
+findings, ``placement_report`` (PLC-01) checks placement conflicts and bypass
+capacitor distances, ``mistake_scan`` (REV-04) finds common design mistakes,
+and ``fab_cost_estimate`` (MFG-04, partly built) estimates fabrication cost.
+``signoff_check`` (REV-02) applies SES-04 to the first open board, then checks
+its saved bytes with ``kct`` and ``kicad-cli`` in a private project copy.
 """
 
 from __future__ import annotations
@@ -54,6 +57,7 @@ from .tools import save_before_external_write as save_mod
 from .tools import select_instance as select_instance_mod
 from .tools import session_status as session_status_mod
 from .tools import show_findings as show_findings_mod
+from .tools import signoff_check as signoff_mod
 from .tools import snapshot_board as snapshot_mod
 from .tools import sync_from_disk as sync_mod
 from .tools import view_state as view_state_mod
@@ -148,9 +152,10 @@ _CheckNames = Annotated[
     WithJsonSchema({"anyOf": [{"type": "array", "items": {"type": "string"}}, {"type": "null"}]}),
 ]
 
-#: ``quick_check``'s ``mfr``. FastMCP JSON-decodes a string argument unless its
-#: type is exactly ``str``, which would turn the profile name "null" into "no
-#: profile". JSON null becomes "", which the tool reads as absent.
+#: ``quick_check``'s and ``signoff_check``'s ``mfr``. FastMCP JSON-decodes a
+#: string argument unless its type is exactly ``str``, which would turn the
+#: profile name "null" into "no profile". JSON null becomes "", which the tool
+#: reads as absent.
 _ProfileName = Annotated[
     str,
     BeforeValidator(lambda v: "" if v is None else v),
@@ -378,6 +383,16 @@ def build_server(session: Session | None = None) -> FastMCP:
         # kct check by its own timeout with the session lock free.
         payload = await anyio.to_thread.run_sync(
             lambda: quick_check_mod.quick_check(session, mfr, only),
+            abandon_on_cancel=True,
+        )
+        return _to_result(payload)
+
+    @tool(signoff_mod.DESCRIPTION, _SAVES)
+    async def signoff_check(mfr: _ProfileName = "", allow_save: bool = False) -> CallToolResult:
+        # Not wrapped in run_tool: the save is bounded by it inside, and each
+        # engine by its own timeout with the session lock free.
+        payload = await anyio.to_thread.run_sync(
+            lambda: signoff_mod.signoff_check(session, mfr, allow_save),
             abandon_on_cancel=True,
         )
         return _to_result(payload)

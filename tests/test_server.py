@@ -49,6 +49,7 @@ def test_tool_list():
         "select_instance",
         "session_status",
         "show_findings",
+        "signoff_check",
         "snapshot_board",
         "sync_from_disk",
         "view_state",
@@ -82,6 +83,9 @@ def test_tool_list():
     assert by_name["select_instance"].annotations.destructiveHint is False
     for name in ("save_before_external_write", "sync_from_disk", "run_kct_handoff"):
         assert by_name[name].annotations.readOnlyHint is False
+    # signoff_check saves the board first, as save_before_external_write does.
+    assert by_name["signoff_check"].annotations.readOnlyHint is False
+    assert by_name["signoff_check"].annotations.destructiveHint is False
     # snapshot_board writes new files: not read-only, not destructive.
     assert by_name["snapshot_board"].annotations.readOnlyHint is False
     assert by_name["snapshot_board"].annotations.destructiveHint is False

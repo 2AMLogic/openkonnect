@@ -172,6 +172,7 @@ not yet emitted.
 | `reload_failed` | KiCad rejected the file on reload (for example it does not parse), so the board was not reloaded; `details.editor_state` says whether the editor still holds its previous state ([SES-05](#ses-05-sync_from_disk)) |
 | `kicad_tools_failed` | A delegated kicad-tools command failed, could not be started, or is absent |
 | `kicad_cli_missing` | A delegated command needs `kicad-cli`, which is absent or does not run |
+| `kicad_cli_failed` | `kicad-cli` ran and failed, or wrote a report that cannot be read |
 | `internal_error` | An unexpected failure inside openkonnect, or a KiCad reply it cannot map to another code; returned as data, never as a raw exception |
 
 A board that has never been saved is reported as `no_document` rather than
@@ -186,7 +187,6 @@ Reserved, not yet emitted:
 | Code | Meaning |
 |------|---------|
 | `locked_item` | The item is locked and the caller did not allow editing locked items |
-| `kicad_cli_failed` | `kicad-cli` ran and failed |
 
 **C-4 Bounded time.** Every call finishes within a timeout the caller can see.
 No tool waits forever on KiCad. Retries on `kicad_busy` are bounded, and the
@@ -1561,6 +1561,54 @@ made live.
 - **Failure modes:** `kicad_cli_missing` gives `incomplete`, never `pass`;
   `kicad_tools_failed`; SES-04's refusals.
 - **Sources:** P-R4, P-T5, P-T7.
+- **Status:** built.
+- **As built** (kicad-tools 0.39.0; `kicad-cli` 10.0.9 black-box,
+  2026-12-29): the inputs are `mfr` and `allow_save`. The first open board is
+  the target. SES-04 applies save permission only to that board. The result
+  gives its action and whether the saved file matched the editor. KiCad 10
+  cannot verify the schematic's saved state. Both engines run on a temporary
+  copy of the project whose board has the reported hash. The copy holds
+  the design files of the board's directory, the parent's `manufacturing/` and
+  `output/`, the parent's design files when `project.kct` is there, and the
+  board's project-local 3D models. When two directory paths lead to the same
+  files, the copy keeps the files at both paths. A directory link back to an
+  ancestor is listed as not copied, as is a model that resolves differently on
+  the copy. Artifact paths in the copied `project.kct` that point into the
+  project are rewritten to name the copy, and the board must match the
+  declaration as it did before.
+  Schematic selection happens in the source project. A matching
+  `project.kct`'s `project.artifacts.schematic` takes precedence over
+  discovery. Relative and absolute declarations inside the copied layout are
+  supported. The selected root, its project settings and its relative
+  sub-sheets are staged. `kct check --schematic` receives the private root,
+  and its report must confirm that selection. The result identifies the source
+  schematic relative to the board directory and gives its selection basis.
+  A missing declared schematic or a sheet outside the mirrored layout stops
+  the schematic checks. Sub-sheet references must be relative for their files
+  to resolve within the copy. A file that cannot be copied keeps the verdict
+  from being `pass`, and a project over 5000 files or 512 MiB is
+  `kicad_tools_failed`. The engines are `kct check --format json`
+  (with `--mfr` when given) and `kicad-cli pcb drc
+  --refill-zones --format json --severity-error --severity-warning`;
+  `--save-board` and `kct check --refill-zones` are never passed, and `kct
+  readiness`, which refills, saves and exports, is not used. `kicad-cli pcb drc`
+  and the `kicad-cli sch erc` inside `kct check` create or rewrite
+  `<stem>.kicad_prl`, in the copy only. The engines get a temporary directory
+  per call, removed with the copy. A board whose hash changes during the check
+  is `stale_input`, with no verdict. `engines.kct` and `engines.kicad_cli` each
+  say `ran`, `counts` and `findings` (at most 100, errors first, counts over
+  all); `kicad-cli`'s counts include `unconnected_items`. A failed `kct`
+  sub-check (DRC, ERC, LVS, manifest) or `kct` verdict `fail` is `fail` even
+  with no error finding. `kct`'s `incomplete`, a sub-check `NOT RUN` or a
+  non-empty `coverage_blocking_unknown` is `incomplete`; skipped coverage is
+  listed in `not_run` and does not by itself prevent `pass`. So a board without
+  a schematic or a `kct export` bundle is never `pass`. `reasons` says why the
+  verdict is not `pass`. An engine that ran and failed (`kicad_tools_failed`,
+  `kicad_cli_failed`, `timeout`) makes the call an error that still carries the
+  verdict and the other engine's result; a `kicad-cli` that is absent or cannot
+  be started (`kicad_cli_missing`) is not an error.
+  `kct check` is bounded at 600 s and `kicad-cli` at 300 s. Not yet run against
+  a live KiCad.
 
 ### REV-03 `schematic_check`
 - **Class:** file-level · **kicad-tools:** already in kicad-tools (`kct erc`,
