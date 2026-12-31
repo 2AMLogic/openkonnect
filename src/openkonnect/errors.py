@@ -174,6 +174,10 @@ def invalid_argument(message: str, **details: Any) -> OpenKonnectError:
     return OpenKonnectError(ErrorCode.INVALID_ARGUMENT, message, details=details)
 
 
+def kicad_tools_failed(message: str, **details: Any) -> OpenKonnectError:
+    return OpenKonnectError(ErrorCode.KICAD_TOOLS_FAILED, message, details=details)
+
+
 def not_found(message: str, **details: Any) -> OpenKonnectError:
     return OpenKonnectError(ErrorCode.NOT_FOUND, message, details=details)
 

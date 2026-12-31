@@ -145,10 +145,6 @@ def parse_arguments(arguments: Mapping[str, Any]) -> tuple[int, str, bool]:
     return quantity, name, online
 
 
-def _failed(message: str, **details: Any) -> OpenKonnectError:
-    return OpenKonnectError(ErrorCode.KICAD_TOOLS_FAILED, message, details=details)
-
-
 def _require(ok: bool, what: str) -> None:
     if not ok:
         raise ValueError(what)
@@ -178,7 +174,9 @@ def _read_report(res: CommandResult, quantity: int, mfr: str) -> dict[str, Any]:
         "stderr_tail": res.stderr[-_OUTPUT_TAIL:],
     }
     if res.returncode != 0:
-        raise _failed("kct estimate cost failed, so there is no estimate. See details.", **tails)
+        raise E.kicad_tools_failed(
+            "kct estimate cost failed, so there is no estimate. See details.", **tails
+        )
     try:
         document = json.loads(res.stdout)
         _require(document["quantity"] == quantity, "the report is for another quantity")
@@ -200,7 +198,7 @@ def _read_report(res: CommandResult, quantity: int, mfr: str) -> dict[str, Any]:
         for name in ("cost_drivers", "optimization_suggestions"):
             _require(isinstance(document[name], list), f"no {name}")
     except (KeyError, TypeError, AttributeError, ValueError) as e:
-        raise _failed(
+        raise E.kicad_tools_failed(
             "The output of kct estimate cost could not be read in full, so there is no estimate.",
             reason=f"{type(e).__name__}: {e}",
             **tails,
@@ -213,7 +211,7 @@ def _estimate(
 ) -> dict[str, Any]:
     kct_path = kct or find_kct()
     if kct_path is None:
-        raise _failed(
+        raise E.kicad_tools_failed(
             "The kct executable (kicad-tools) was not found. Install openkonnect with its "
             "dependencies."
         )
@@ -225,7 +223,9 @@ def _estimate(
     try:
         res = runner(argv, ESTIMATE_TIMEOUT_S, snapshot.directory)
     except Exception as e:  # noqa: BLE001 - reported as a kct failure
-        raise _failed("kct could not be run.", exception=f"{type(e).__name__}: {e}") from None
+        raise E.kicad_tools_failed(
+            "kct could not be run.", exception=f"{type(e).__name__}: {e}"
+        ) from None
     if res.timed_out:
         hint = " Retry with online_pricing false." if online else ""
         raise OpenKonnectError(

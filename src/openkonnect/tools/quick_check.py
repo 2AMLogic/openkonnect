@@ -94,10 +94,6 @@ def parse_only(only: Any) -> list[str] | None:
     return names
 
 
-def _failed(message: str, **details: Any) -> OpenKonnectError:
-    return OpenKonnectError(ErrorCode.KICAD_TOOLS_FAILED, message, details=details)
-
-
 def _run_error(res: CommandResult) -> OpenKonnectError:
     """The error for a ``kct check`` that did not report a completed check."""
     unknown = _UNKNOWN_CHECK.search(res.stderr)
@@ -115,7 +111,7 @@ def _run_error(res: CommandResult) -> OpenKonnectError:
             "leave mfr out.",
             allowed=[p.strip(" '") for p in profiles[1].split(",")],
         )
-    return _failed(
+    return E.kicad_tools_failed(
         "kct check failed, so the board was not checked. See details.",
         exit_code=res.returncode,
         stdout_tail=res.stdout[-_OUTPUT_TAIL:],
@@ -181,7 +177,7 @@ def read_report(res: CommandResult, sha256: str) -> dict[str, Any]:
             raise ValueError("empty coverage")
         ran, not_run = _not_run(document)
     except (KeyError, TypeError, AttributeError, ValueError) as e:
-        raise _failed(
+        raise E.kicad_tools_failed(
             "The output of kct check could not be read, so there is no result.",
             reason=f"{type(e).__name__}: {e}",
             exit_code=res.returncode,
@@ -203,7 +199,7 @@ def _check(
 ) -> dict[str, Any]:
     kct_path = kct or find_kct()
     if kct_path is None:
-        raise _failed(
+        raise E.kicad_tools_failed(
             "The kct executable (kicad-tools) was not found. Install openkonnect with its "
             "dependencies."
         )
@@ -215,7 +211,9 @@ def _check(
     try:
         res = runner(argv, CHECK_TIMEOUT_S, snapshot.directory)
     except Exception as e:  # noqa: BLE001 - reported as a kct failure
-        raise _failed("kct could not be run.", exception=f"{type(e).__name__}: {e}") from None
+        raise E.kicad_tools_failed(
+            "kct could not be run.", exception=f"{type(e).__name__}: {e}"
+        ) from None
     if res.timed_out:
         raise OpenKonnectError(
             ErrorCode.TIMEOUT,

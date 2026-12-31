@@ -199,10 +199,6 @@ def _capture(session: Session, request: RenderRequest) -> _Captured:
     return _Captured(capture, outline_nm)
 
 
-def _failed(message: str, **details: Any) -> OpenKonnectError:
-    return OpenKonnectError(ErrorCode.KICAD_TOOLS_FAILED, message, details=details)
-
-
 def _timed_out() -> OpenKonnectError:
     return OpenKonnectError(
         ErrorCode.TIMEOUT,
@@ -232,7 +228,7 @@ def _render_error(
     if request.area is not None and any(mark in reported for mark in _BAD_WINDOW):
         return E.invalid_argument(f"area: {reported}", argument="area", area=request.area)
     why = reported or res.stderr.strip()[-500:] or "it gave no readable report"
-    return _failed(
+    return E.kicad_tools_failed(
         f"kicad-tools could not render the board: {why}",
         exit_code=res.returncode,
         stdout_tail=res.stdout[-_OUTPUT_TAIL:],
@@ -250,7 +246,7 @@ class _Kct:
         self.directory = directory
         self.path = kct or find_kct()
         if self.path is None:
-            raise _failed(
+            raise E.kicad_tools_failed(
                 "The kct executable (kicad-tools) was not found. Install openkonnect with its "
                 "dependencies."
             )
@@ -271,7 +267,9 @@ class _Kct:
         try:
             res = self.runner(argv, remaining, self.directory)
         except Exception as e:  # noqa: BLE001 - reported as a kct failure
-            raise _failed("kct could not be run.", exception=f"{type(e).__name__}: {e}") from None
+            raise E.kicad_tools_failed(
+                "kct could not be run.", exception=f"{type(e).__name__}: {e}"
+            ) from None
         if res.timed_out:
             raise _timed_out()
         try:
@@ -290,15 +288,19 @@ def _read_png(path: str) -> tuple[bytes, int, int]:
     try:
         data = read_bytes(path)
     except OSError as e:
-        raise _failed("The rendered image could not be read.", exception=str(e)) from None
+        raise E.kicad_tools_failed(
+            "The rendered image could not be read.", exception=str(e)
+        ) from None
     if data is None:
-        raise _failed("kct reported success but wrote no image.")
+        raise E.kicad_tools_failed("kct reported success but wrote no image.")
     width = height = 0
     if data.startswith(_PNG_HEADER) and data[12:16] == b"IHDR" and data.endswith(_PNG_TRAILER):
         width = int.from_bytes(data[16:20], "big")
         height = int.from_bytes(data[20:24], "big")
     if not width or not height:
-        raise _failed("kct wrote a file that is not a complete PNG image.", size=len(data))
+        raise E.kicad_tools_failed(
+            "kct wrote a file that is not a complete PNG image.", size=len(data)
+        )
     return data, width, height
 
 
@@ -336,7 +338,7 @@ def _draw_view(run: _Kct, captured: _Captured, snapshot: Snapshot, image: str) -
     )
     drawn = _window(report)
     if report.get("net") != request.net:
-        raise _failed(
+        raise E.kicad_tools_failed(
             "kct did not highlight the net it was asked to.",
             requested=request.net,
             reported=report.get("net"),
@@ -358,7 +360,7 @@ def _window(report: dict[str, Any]) -> list[float]:
         or len(window) != 4
         or not all(isinstance(v, (int, float)) for v in window)
     ):
-        raise _failed("kct did not report the window it drew.", window_mm=window)
+        raise E.kicad_tools_failed("kct did not report the window it drew.", window_mm=window)
     return window
 
 
