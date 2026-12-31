@@ -185,9 +185,17 @@ class IpcBackend(Protocol):
         ``chain_tolerance_nm``.
 
         ``outline_nm`` is the extents box :meth:`board_data` reports, on the
-        same basis (geometry, not stroke; board-level shapes only). The origins
-        are ``{"x", "y"}`` in the ``file`` frame, or None with
+        same basis (geometry, not stroke; footprint-owned shapes included). The
+        origins are ``{"x", "y"}`` in the ``file`` frame, or None with
         ``origins_reason`` set when this KiCad has no origin query.
+        """
+        ...
+
+    def outline_extents(self, ref: BoardRef) -> dict[str, int] | None:
+        """The ``outline_nm`` of :meth:`outline` alone, None without Edge.Cuts geometry.
+
+        For a caller that needs only the C-1 board frame: no loops are built and
+        KiCad is not asked for its origins.
         """
         ...
 
@@ -406,6 +414,9 @@ class KipyBackend:
 
     def outline(self, ref: BoardRef) -> dict[str, Any]:
         return _outline(self, ref)
+
+    def outline_extents(self, ref: BoardRef) -> dict[str, int] | None:
+        return _edge_outline(self._board(ref))[1]
 
     def copper(self, ref: BoardRef) -> dict[str, Any]:
         return _copper(self, ref)
