@@ -473,14 +473,7 @@ def render_board(
         return done(err.to_dict()), None
     except Exception as exc:  # never leak a raw exception to the client
         return (
-            done(
-                OpenKonnectError(
-                    ErrorCode.INTERNAL,
-                    "openkonnect hit an unexpected error. Retry; if it persists, report it "
-                    "with these details.",
-                    details={"exception": type(exc).__name__, "exception_message": str(exc)},
-                ).to_dict()
-            ),
+            done(E.unexpected_error(exc).to_dict()),
             None,
         )
     return done(), data

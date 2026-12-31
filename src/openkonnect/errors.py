@@ -184,6 +184,15 @@ def unsupported(message: str, min_kicad: str | None = None, **details: Any) -> O
     return OpenKonnectError(ErrorCode.UNSUPPORTED_ON_THIS_KICAD, message, details=details)
 
 
+def unexpected_error(exc: Exception) -> OpenKonnectError:
+    """The catch-all for an exception no tool anticipated."""
+    return OpenKonnectError(
+        ErrorCode.INTERNAL,
+        "openkonnect hit an unexpected error. Retry; if it persists, report it with these details.",
+        details={"exception": type(exc).__name__, "exception_message": str(exc)},
+    )
+
+
 def document_dirty(documents: list[dict[str, Any]], **details: Any) -> OpenKonnectError:
     return OpenKonnectError(
         ErrorCode.DOCUMENT_DIRTY,
