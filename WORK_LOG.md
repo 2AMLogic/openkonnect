@@ -9,6 +9,19 @@ Maintained by the Loom Guide role; entries are appended automatically.
 
 - [2026-10](work_log/WORK_LOG_2026-10.md)
 
+### 2026-12-31
+
+- **PR #289**: Read only the Edge.Cuts extents for render_board
+- **PR #288**: Share the kicad_tools_failed error factory
+- **PR #287**: Share the source-only project_files report across five temporary snapshot tools
+- **PR #286**: Share one MCP annotation for non-destructive writes
+- **PR #285**: Build the unexpected-exception internal_error in one errors.py factory
+- **Issue #283** (closed): Share the source-only project_files report across five temporary snapshot tools
+- **Issue #280** (closed): Replace four identical _failed helpers with one kicad_tools_failed factory in errors.py
+- **Issue #276** (closed): Read Edge.Cuts extents without building the full outline for render_board
+- **Issue #269** (closed): Build the unexpected-exception internal_error in one errors.py factory
+- **Issue #266** (closed): Share one MCP annotation for the four non-destructive actions
+
 ### 2026-12-30
 
 - **PR #282**: Remove unused Edge.Cuts count from board summary data
