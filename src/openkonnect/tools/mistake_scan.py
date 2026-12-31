@@ -313,10 +313,7 @@ def mistake_scan(
                     "time": capture.time.isoformat(timespec="milliseconds"),
                     "sha256": snapshot.sha256,
                 },
-                project_files={
-                    "copied": [c["source"] for c in snapshot.copied],
-                    "missing": snapshot.missing,
-                },
+                project_files=snapshot.project_files_report(),
             )
             report = _scan_snapshot(scan, snapshot, requested, listed)
         record.update(report)

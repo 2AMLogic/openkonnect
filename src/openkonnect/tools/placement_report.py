@@ -305,10 +305,7 @@ def placement_report(
                     "time": capture.time.isoformat(timespec="milliseconds"),
                     "sha256": snap.sha256,
                 },
-                project_files={
-                    "copied": [f["source"] for f in snap.copied],
-                    "missing": snap.missing,
-                },
+                project_files=snap.project_files_report(),
             )
             result.update(
                 _analyze(

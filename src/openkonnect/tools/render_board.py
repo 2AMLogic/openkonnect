@@ -409,10 +409,7 @@ def _render(
             "sha256": sha256_bytes(data),
         },
         "render": render,
-        "project_files": {
-            "copied": [c["source"] for c in snapshot.copied],
-            "missing": snapshot.missing,
-        },
+        "project_files": snapshot.project_files_report(),
     }
     if request.board_view:
         record["frame_offset"] = frame_offset(captured.outline_nm)
