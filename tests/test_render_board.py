@@ -20,14 +20,18 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import anyio
 import kicad_tools.boardview.render as kct_view
 import pytest
 from kicad_tools.cli import main as kct_main
+from kipy.proto.board.board_commands_pb2 import BoardOriginType
+from kipy.proto.common.types import KiCadObjectType
 from mcp.shared.memory import create_connected_server_and_client_session
 from PIL import Image
 
+from openkonnect.backend import KipyBackend
 from openkonnect.board_state import file_state
 from openkonnect.kct import CommandResult, default_runner
 from openkonnect.server import build_server
@@ -36,6 +40,7 @@ from openkonnect.tools.render_board import render_board
 
 from .conftest import SELECTION_BOARD, make_session
 from .file_sync_fakes import CODES, SyncFake, board_on_disk, connection_cases
+from .test_edge_outline import Board, footprint, rect, seg
 
 # The module behind `kct screenshot`: under `mcp` in the locked release, moved
 # to the top level on kicad-tools main (the kicad-tools-main CI job).
@@ -60,7 +65,7 @@ READ_CALLS = {
     "board_text",
     "kicad_version",
     "layers_and_stackup",
-    "outline",
+    "outline_extents",
 }
 
 FAKE_SVG = (
@@ -127,14 +132,26 @@ class RenderFake(SyncFake):
 
     def __init__(self, ref, editor: str = EDITOR, outline_nm=OUTLINE_NM, **script):
         script.setdefault("layers_and_stackup", {"layers": [{"name": n} for n in LAYERS]})
-        script.setdefault("outline", {"outline_nm": outline_nm})
+        script.setdefault("outline_extents", outline_nm)
         super().__init__(ref, editor=editor, **script)
 
     def layers_and_stackup(self, ref):
         return self._step("layers_and_stackup", ref)
 
-    def outline(self, ref):
-        return self._step("outline", ref)
+    def outline_extents(self, ref):
+        return self._step("outline_extents", ref)
+
+
+class GeometryFake(RenderFake):
+    """The extents are read by ``KipyBackend`` itself, over a board that records requests."""
+
+    def __init__(self, ref, board: Board, **script):
+        super().__init__(ref, **script)
+        self.board = board
+
+    def outline_extents(self, ref):
+        self.calls.append("outline_extents")
+        return KipyBackend.outline_extents(SimpleNamespace(_board=lambda _ref: self.board), ref)
 
 
 @pytest.fixture
@@ -305,6 +322,54 @@ def test_highlight_without_an_area_draws_the_whole_board(project):
     assert window["x1_mm"] >= 140 and window["y1_mm"] >= 75
     assert r["render"]["highlighted_net"] == "VIN"
     assert png_size(data)
+
+
+def footprint_edge_board() -> Board:
+    """Edge.Cuts whose extents are ``OUTLINE_NM`` only with the footprint's shape."""
+    owned = footprint("6f1d1a3e-0001-4000-8000-000000000001", seg(100, 50, 140, 75))
+    return Board(rect(110, 55, 130, 70), footprints=[owned])
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        {"area": AREA},
+        {"area": {"x0_mm": 5, "y0_mm": 2, "x1_mm": 25, "y1_mm": 18, "frame": "board"}},
+        {"highlight_nets": ["GND"]},
+    ],
+    ids=["file-frame", "board-frame", "net-only"],
+)
+def test_a_board_view_reads_the_extents_and_no_origins(project, arguments):
+    d, ref = project
+    board = footprint_edge_board()
+    fake = GeometryFake(ref, board)
+    with untouched(d, fake):
+        result = call_over_mcp(make_session(fake), arguments)
+    r = result.structuredContent
+
+    assert result.isError is False, r
+    assert fake.calls.count("outline_extents") == 1
+    assert board.requested == [[KiCadObjectType.KOT_PCB_SHAPE]]
+    assert board.origins_asked == []
+    assert (r["frame_offset"]["x_mm"], r["frame_offset"]["y_mm"]) == (100, 50)
+    window = r["render"]["window"]
+    if "area" in arguments:
+        assert window == {"x0_mm": 105, "y0_mm": 52, "x1_mm": 125, "y1_mm": 68, "frame": "file"}
+    else:
+        assert window["x0_mm"] <= 100 and window["y0_mm"] <= 50
+        assert window["x1_mm"] >= 140 and window["y1_mm"] >= 75
+    assert png_size(base64.b64decode(result.content[1].data))
+
+
+def test_the_full_outline_read_has_the_same_extents_and_still_reads_the_origins():
+    board = footprint_edge_board()
+    backend = SimpleNamespace(_board=lambda _ref: board)
+    data = KipyBackend.outline(backend, None)
+
+    assert data["outline_nm"] == OUTLINE_NM == KipyBackend.outline_extents(backend, None)
+    assert len(data["loops"]) == 1 and len(data["open_chains"]) == 1
+    assert board.origins_asked == [BoardOriginType.BOT_GRID, BoardOriginType.BOT_DRILL]
+    assert data["grid_origin_nm"] is not None and data["drill_origin_nm"] is not None
 
 
 def test_empty_values_mean_not_given(project, fake_cli):

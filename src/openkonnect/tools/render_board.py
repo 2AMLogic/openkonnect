@@ -194,7 +194,7 @@ def _capture(session: Session, request: RenderRequest) -> _Captured:
             )
     outline_nm = None
     if request.board_view:
-        outline_nm = session.call(lambda b: b.outline(ref))["outline_nm"]
+        outline_nm = session.call(lambda b: b.outline_extents(ref))
         require_box_frame(request.area, outline_nm, "area")
     return _Captured(capture, outline_nm)
 
