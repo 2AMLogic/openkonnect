@@ -164,6 +164,18 @@ def test_offline_fixture_estimate_matches_kct(project, tmp_path):
     assert tree(d) == before
 
 
+def test_project_files_report_sources_only(project):
+    d, ref = project
+    (d / "demo.kicad_pro").write_text('{"meta": {"version": 3}}\n')
+    r = estimate(ref, runner=stub())
+
+    assert r["ok"], r
+    assert r["project_files"] == {
+        "copied": [str(d / "demo.kicad_pro")],
+        "missing": [str(d / "demo.kicad_dru")],
+    }
+
+
 def test_unsaved_edit_is_estimated_and_the_saved_file_is_untouched(project, tmp_path):
     d, ref = project
     before = tree(d)

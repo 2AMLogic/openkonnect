@@ -326,10 +326,7 @@ def fab_cost_estimate(
                     "time": capture.time.isoformat(timespec="milliseconds"),
                     "sha256": snapshot.sha256,
                 },
-                project_files={
-                    "copied": [c["source"] for c in snapshot.copied],
-                    "missing": snapshot.missing,
-                },
+                project_files=snapshot.project_files_report(),
                 scope_note=_SCOPE_NOTE,
             )
             report = _estimate(snapshot, quantity, mfr, online, runner or default_runner, kct)

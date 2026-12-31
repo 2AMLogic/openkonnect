@@ -266,10 +266,7 @@ def quick_check(
                     "time": capture.time.isoformat(timespec="milliseconds"),
                     "sha256": snapshot.sha256,
                 },
-                project_files={
-                    "copied": [c["source"] for c in snapshot.copied],
-                    "missing": snapshot.missing,
-                },
+                project_files=snapshot.project_files_report(),
             )
             report = _check(snapshot, profile, checks, runner or default_runner, kct)
         verdict = report["verdict"]

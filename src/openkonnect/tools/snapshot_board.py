@@ -121,6 +121,10 @@ class Snapshot:
     #: Project files that do not exist beside the board.
     missing: list[str]
 
+    def project_files_report(self) -> dict[str, list[str]]:
+        """``project_files`` for a temporary snapshot: sources only, never destinations."""
+        return {"copied": [c["source"] for c in self.copied], "missing": self.missing}
+
 
 def capture_board(session: Session, ref: BoardRef | None = None) -> BoardCapture:
     """Read the open board and compare it with its file. Writes nothing.
