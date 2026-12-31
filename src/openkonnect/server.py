@@ -70,14 +70,9 @@ INSTRUCTIONS = (
 )
 
 _READ_ONLY = ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=False)
-#: Saving writes the board file but never loses editor state.
-_SAVES = ToolAnnotations(readOnlyHint=False, destructiveHint=False, openWorldHint=False)
-#: Changes only the editor selection: no document change, nothing lost.
-_SELECTS = ToolAnnotations(readOnlyHint=False, destructiveHint=False, openWorldHint=False)
-#: Changes only which instance the server talks to: nothing in KiCad changes.
-_CHOOSES = ToolAnnotations(readOnlyHint=False, destructiveHint=False, openWorldHint=False)
-#: Writes new files and nothing else: no document change, nothing overwritten.
-_SNAPSHOTS = ToolAnnotations(readOnlyHint=False, destructiveHint=False, openWorldHint=False)
+_NON_DESTRUCTIVE_WRITE = ToolAnnotations(
+    readOnlyHint=False, destructiveHint=False, openWorldHint=False
+)
 #: Changes nothing; with online_pricing, kct may contact LCSC.
 _ESTIMATES = ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=True)
 #: Reloading can discard unsaved editor state (only with discard_unsaved).
@@ -233,7 +228,8 @@ def build_server(session: Session | None = None) -> FastMCP:
         )
         return _to_result(payload)
 
-    @tool(select_instance_mod.DESCRIPTION, _CHOOSES)
+    # Changes only which instance the server talks to: nothing in KiCad changes.
+    @tool(select_instance_mod.DESCRIPTION, _NON_DESTRUCTIVE_WRITE)
     async def select_instance(
         endpoint: str | None = None,
         board_path: str | None = None,
@@ -314,7 +310,8 @@ def build_server(session: Session | None = None) -> FastMCP:
     ) -> CallToolResult:
         return await run(lambda s: design_rules_mod.design_rules(s, net_class, rule))
 
-    @tool(show_findings_mod.DESCRIPTION, _SELECTS)
+    # Changes only the editor selection: no document change, nothing lost.
+    @tool(show_findings_mod.DESCRIPTION, _NON_DESTRUCTIVE_WRITE)
     async def show_findings(
         findings: list[Any] | dict[str, Any] | str,
         mode: str = "select",
@@ -323,7 +320,8 @@ def build_server(session: Session | None = None) -> FastMCP:
     ) -> CallToolResult:
         return await run(lambda s: show_findings_mod.show_findings(s, findings, mode, focus, zoom))
 
-    @tool(save_mod.DESCRIPTION, _SAVES)
+    # Saving writes the board file but never loses editor state.
+    @tool(save_mod.DESCRIPTION, _NON_DESTRUCTIVE_WRITE)
     async def save_before_external_write(
         documents: str | list[str] | None = None,
         allow_save: bool = False,
@@ -348,7 +346,8 @@ def build_server(session: Session | None = None) -> FastMCP:
             )
         )
 
-    @tool(snapshot_mod.DESCRIPTION, _SNAPSHOTS)
+    # Writes new files and nothing else: no document change, nothing overwritten.
+    @tool(snapshot_mod.DESCRIPTION, _NON_DESTRUCTIVE_WRITE)
     async def snapshot_board(output_dir: str | None = None) -> CallToolResult:
         # Not wrapped in run_tool: the capture is bounded by it inside, and the
         # kct load check by its own timeout with the session lock free.
@@ -387,7 +386,8 @@ def build_server(session: Session | None = None) -> FastMCP:
         )
         return _to_result(payload)
 
-    @tool(signoff_mod.DESCRIPTION, _SAVES)
+    # May save the board file first (SES-04), which never loses editor state.
+    @tool(signoff_mod.DESCRIPTION, _NON_DESTRUCTIVE_WRITE)
     async def signoff_check(mfr: _ProfileName = "", allow_save: bool = False) -> CallToolResult:
         # Not wrapped in run_tool: the save is bounded by it inside, and each
         # engine by its own timeout with the session lock free.
