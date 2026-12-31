@@ -102,10 +102,6 @@ def parse_categories(categories: Any) -> list[str] | None:
     return list(dict.fromkeys(n.lower() for n in names))
 
 
-def _failed(message: str, **details: Any) -> OpenKonnectError:
-    return OpenKonnectError(ErrorCode.KICAD_TOOLS_FAILED, message, details=details)
-
-
 def _tails(res: CommandResult) -> dict[str, Any]:
     return {
         "exit_code": res.returncode,
@@ -118,7 +114,7 @@ def _scanner(runner: Runner, kct: str | None, cwd: str) -> Scan:
     """A :data:`Scan` whose runs share :data:`SCAN_TIMEOUT_S`."""
     kct_path = kct or find_kct()
     if kct_path is None:
-        raise _failed(
+        raise E.kicad_tools_failed(
             "The kct executable (kicad-tools) was not found. Install openkonnect with its "
             "dependencies."
         )
@@ -139,7 +135,9 @@ def _scanner(runner: Runner, kct: str | None, cwd: str) -> Scan:
         try:
             res = runner([kct_path, "detect-mistakes", *args], remaining, cwd)
         except Exception as e:  # noqa: BLE001 - reported as a kct failure
-            raise _failed("kct could not be run.", exception=f"{type(e).__name__}: {e}") from None
+            raise E.kicad_tools_failed(
+                "kct could not be run.", exception=f"{type(e).__name__}: {e}"
+            ) from None
         spent += time.monotonic() - started
         if res.timed_out:
             raise timed_out
@@ -154,7 +152,7 @@ def _list_categories(scan: Scan) -> dict[str, int]:
     listed = {name: int(checks) for name, checks in _LISTED.findall(res.stdout)}
     total = _TOTAL.search(res.stdout)
     if res.returncode != 0 or not listed or total is None or int(total[1]) != len(listed):
-        raise _failed(
+        raise E.kicad_tools_failed(
             "The category list of kct detect-mistakes could not be read, so the board was "
             "not scanned.",
             **_tails(res),
@@ -216,11 +214,13 @@ def _read_report(
     """:func:`parse_report` of one run, with its failures as tool errors."""
     # 0: no errors found. 1: errors found, or kct could not scan the board.
     if res.returncode not in (0, 1):
-        raise _failed("kct detect-mistakes failed, so there is no result.", **_tails(res))
+        raise E.kicad_tools_failed(
+            "kct detect-mistakes failed, so there is no result.", **_tails(res)
+        )
     try:
         return parse_report(json.loads(res.stdout), res.returncode, expected)
     except (KeyError, TypeError, AttributeError, ValueError) as e:
-        raise _failed(
+        raise E.kicad_tools_failed(
             "The output of kct detect-mistakes could not be read, so there is no result.",
             reason=f"{type(e).__name__}: {e}",
             **_tails(res),
