@@ -201,12 +201,7 @@ def select_instance(
     except OpenKonnectError as err:
         out = {"ok": False, "error": err.to_dict()}
     except Exception as exc:  # never leak a raw exception to the client
-        err = OpenKonnectError(
-            ErrorCode.INTERNAL,
-            "openkonnect hit an unexpected error. Retry; if it persists, report it with "
-            "these details.",
-            details={"exception": type(exc).__name__, "exception_message": str(exc)},
-        )
+        err = E.unexpected_error(exc)
         out = {"ok": False, "error": err.to_dict()}
     out["meta"] = {
         **session.config.as_meta(),

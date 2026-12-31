@@ -7,7 +7,12 @@ from unittest.mock import Mock
 
 import pytest
 
-from openkonnect.errors import IPC_PREFERENCE, ErrorCode, OpenKonnectError
+from openkonnect.errors import (
+    IPC_PREFERENCE,
+    ErrorCode,
+    OpenKonnectError,
+    unexpected_error,
+)
 from openkonnect.session import SessionConfig
 from openkonnect.tools.board_summary import board_summary
 
@@ -210,6 +215,16 @@ def test_unexpected_exception_is_structured():
     backend = FakeBackend(open_boards=[[board_ref()]], board_data=RuntimeError("boom"))
     err = assert_error(run(make_session(backend)), "internal_error")
     assert err["details"]["exception_message"] == "boom"
+
+
+def test_unexpected_error_factory():
+    assert unexpected_error(KeyError("boom")).to_dict() == {
+        "code": "internal_error",
+        "message": "openkonnect hit an unexpected error. Retry; if it persists, report it "
+        "with these details.",
+        "retryable": False,
+        "details": {"exception": "KeyError", "exception_message": "'boom'"},
+    }
 
 
 def test_error_type_defaults():
