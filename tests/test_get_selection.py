@@ -251,37 +251,6 @@ def test_read_selection_decodes_every_supported_kind():
     assert undescribed == {"kiapi.common.types.KIID": 1}
 
 
-def test_read_selection_keeps_concrete_shapes_and_dimensions():
-    packed = []
-    for variant in ("segment", "arc", "circle", "rectangle", "polygon", "bezier"):
-        shape = board_types_pb2.BoardGraphicShape()
-        getattr(shape.shape, variant).SetInParent()
-        packed.append(_packed(shape))
-    for variant in ("aligned", "orthogonal", "radial", "leader", "center"):
-        dimension = board_types_pb2.Dimension()
-        getattr(dimension, variant).SetInParent()
-        packed.append(_packed(dimension))
-    client = ProtoClient({ed.SelectionResponse: ed.SelectionResponse(items=packed)})
-
-    items, undescribed = _read_selection(client, base_types_pb2.DocumentSpecifier(), [])
-
-    assert [type(i).__name__ for i, _ in items] == [
-        "BoardSegment",
-        "BoardArc",
-        "BoardCircle",
-        "BoardRectangle",
-        "BoardPolygon",
-        "BoardBezier",
-        "AlignedDimension",
-        "OrthogonalDimension",
-        "RadialDimension",
-        "LeaderDimension",
-        "CenterDimension",
-    ]
-    assert [kind for _, kind in items] == ["shape"] * 6 + ["dimension"] * 5
-    assert undescribed == {}
-
-
 class Board:
     """The kipy ``Board`` calls the selection and index paths make, over real messages."""
 
@@ -358,6 +327,84 @@ def _boxes_reply(boxes):
 
 def _board_ref():
     return BoardRef(None, "board.kicad_pcb", handle=base_types_pb2.DocumentSpecifier())
+
+
+#: Every geometry a graphic shape and every style a dimension can carry in the IPC API.
+SHAPE_VARIANTS = ("segment", "arc", "circle", "rectangle", "polygon", "bezier")
+DIMENSION_VARIANTS = ("aligned", "orthogonal", "radial", "leader", "center")
+
+
+def test_every_shape_and_dimension_variant_is_described_alike():
+    packed, expected, boxes = [], [], {}
+
+    def add(msg, kind, net):
+        n = len(packed)
+        packed.append(_packed(msg))
+        boxes[msg.id.value] = (n * 1_000, n * 2_000, 300, 400)
+        expected.append(
+            {
+                "id": msg.id.value,
+                "kind": kind,
+                "net": net,
+                "layer": "F.Cu" if kind == "shape" else "Dwgs.User",
+                "bbox_nm": {
+                    "x0_nm": n * 1_000,
+                    "y0_nm": n * 2_000,
+                    "x1_nm": n * 1_000 + 300,
+                    "y1_nm": n * 2_000 + 400,
+                },
+            }
+        )
+
+    for variant in SHAPE_VARIANTS:
+        shape = board_types_pb2.BoardGraphicShape(layer=board_types_pb2.BoardLayer.BL_F_Cu)
+        shape.id.value = f"shape-{variant}"
+        shape.net.name = f"NET_{variant}"
+        getattr(shape.shape, variant).SetInParent()
+        add(shape, "shape", f"NET_{variant}")
+    for variant in DIMENSION_VARIANTS:
+        dimension = board_types_pb2.Dimension(layer=board_types_pb2.BoardLayer.BL_Dwgs_User)
+        dimension.id.value = f"dimension-{variant}"
+        getattr(dimension, variant).SetInParent()
+        add(dimension, "dimension", None)
+    # A message type kipy has no wrapper for rides along: counted, not described.
+    odd = _packed(base_types_pb2.KIID(value="x"))
+    backend = _backend(
+        Board(),
+        {
+            ed.SelectionResponse: ed.SelectionResponse(items=[*packed, odd]),
+            ed.GetBoundingBoxResponse: _boxes_reply(boxes),
+        },
+    )
+    ref = _board_ref()
+    sent = backend._kicad._client.sent
+    kinds = ["shape", "dimension"]
+    filter_types = [KiCadObjectType.KOT_PCB_SHAPE, KiCadObjectType.KOT_PCB_DIMENSION]
+
+    data = backend.selection(ref, kinds)
+
+    assert data["items"] == expected
+    assert data["undescribed"] == {"kiapi.common.types.KIID": 1}
+    [selection_request, box_request] = sent
+    assert isinstance(selection_request, ed.GetSelection)
+    assert list(selection_request.types) == filter_types
+    assert selection_request.header.document == ref.handle
+    assert isinstance(box_request, ed.GetBoundingBox)
+    assert box_request.header.document == ref.handle
+    assert box_request.mode == ed.BoundingBoxMode.BBM_ITEM_ONLY
+    assert [k.value for k in box_request.items] == list(boxes)
+
+    r = describe_selection(data)
+    assert r["count"] == len(packed) + 1
+    assert r["nets"] == sorted(f"NET_{v}" for v in SHAPE_VARIANTS)
+    assert [(o["id"], o["kind"]) for o in r["other"]] == [(e["id"], e["kind"]) for e in expected]
+
+    sent.clear()
+
+    assert backend.selected_ids(ref, kinds) == list(boxes)
+    assert backend.selected_ids(ref, ["shape"]) == [f"shape-{v}" for v in SHAPE_VARIANTS]
+    assert backend.selected_ids(ref) == list(boxes)
+    assert [list(request.types) for request in sent] == [filter_types, filter_types[:1], []]
 
 
 @pytest.mark.parametrize(

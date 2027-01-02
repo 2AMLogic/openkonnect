@@ -52,8 +52,8 @@ class _Kind(NamedTuple):
 
 #: The one table behind ``SELECTION_KINDS``, the GetSelection filter and the wrapper
 #: classifier, in the order ``error.details.allowed`` lists the kinds. A kind is
-#: added or renamed here once. Concrete shape and dimension wrappers subclass the
-#: ``BoardShape`` / ``Dimension`` rows, so they classify as ``shape`` / ``dimension``.
+#: added or renamed here once. Every shape geometry and dimension style decodes to the
+#: base ``BoardShape`` / ``Dimension`` wrapper, which has all the fields read here.
 _KINDS = (
     _Kind("footprint", "KOT_PCB_FOOTPRINT", "FootprintInstance"),
     _Kind("pad", "KOT_PCB_PAD", "Pad"),
@@ -220,13 +220,7 @@ def _describe(item: Any, kind: str, owners: dict[str, tuple[str, str]]) -> dict[
 def _read_selection(
     kicad_client: Any, doc: Any, kinds: list[str] | None
 ) -> tuple[list[tuple[Any, str]], dict[str, int]]:
-    from kipy.board_types import (
-        BoardShape,
-        Dimension,
-        to_concrete_board_shape,
-        to_concrete_dimension,
-        unwrap,
-    )
+    from kipy.board_types import unwrap
     from kipy.proto.common.commands import editor_commands_pb2 as ed
 
     cmd = ed.GetSelection()
@@ -243,10 +237,6 @@ def _read_selection(
         except (AssertionError, NotImplementedError, ValueError):
             undescribed[name] = undescribed.get(name, 0) + 1
             continue
-        if isinstance(item, BoardShape):
-            item = to_concrete_board_shape(item)
-        elif isinstance(item, Dimension):
-            item = to_concrete_dimension(item)
         kind = _kind_of(item)
         if kind is None:
             undescribed[name] = undescribed.get(name, 0) + 1
