@@ -1,7 +1,7 @@
 """LAY-18 ``render_board``: a PNG of the open board, unsaved changes included.
 
 openkonnect captures the board and kicad-tools draws it. The SES-11 capture and
-:func:`~openkonnect.tools.snapshot_board.write_snapshot` put the editor's text
+:func:`~openkonnect.tools.snapshot_board.write_temporary_snapshot` put the editor's text
 and the project files into a temporary directory, and ``kct`` renders that
 snapshot outside the session lock. The image is returned inline and the whole
 directory, the renderer's scratch files included (``TMPDIR`` points into it), is
@@ -43,7 +43,7 @@ from .common import (
     require_box_frame,
     str_list,
 )
-from .snapshot_board import BoardCapture, Snapshot, capture_board, write_snapshot
+from .snapshot_board import BoardCapture, Snapshot, capture_board, write_temporary_snapshot
 
 DESCRIPTION = (
     "Return a PNG image of the board open in KiCad, unsaved changes included, with the ID of "
@@ -369,17 +369,7 @@ def _render(
 ) -> tuple[dict[str, Any], bytes]:
     """Snapshot, render and read the image back, leaving no file behind."""
     with tempfile.TemporaryDirectory(prefix="openkonnect-render-") as directory:
-        try:
-            snapshot = write_snapshot(captured.board, directory)
-        except OpenKonnectError as err:
-            if err.code is not ErrorCode.INVALID_ARGUMENT:
-                raise
-            # write_snapshot blames output_dir, which is not an argument here.
-            raise OpenKonnectError(
-                ErrorCode.INTERNAL,
-                "The snapshot could not be written to a temporary directory. See details.",
-                details={"exception": err.details.get("exception")},
-            ) from None
+        snapshot = write_temporary_snapshot(captured.board, directory)
         run = _Kct(request, directory, runner, kct)
         image = os.path.join(directory, "render.png")
         if request.board_view:

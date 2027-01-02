@@ -36,6 +36,7 @@ from openkonnect.board_state import file_state
 from openkonnect.kct import CommandResult, default_runner
 from openkonnect.server import build_server
 from openkonnect.tools import render_board as R
+from openkonnect.tools import snapshot_board as S
 from openkonnect.tools.render_board import render_board
 
 from .conftest import SELECTION_BOARD, make_session
@@ -463,6 +464,36 @@ def failure(ref, d, *args, **kw):
     assert data is None and r["ok"] is False, r
     assert r["meta"]["render_timeout_s"] == R.RENDER_TIMEOUT_S
     return r["error"]
+
+
+@pytest.mark.parametrize("args", [(), (None, None, AREA)], ids=["screenshot", "board-view"])
+def test_a_partly_written_snapshot_is_an_internal_error(
+    project, monkeypatch, private_tempdir, args
+):
+    d, ref = project
+    attempted: list[Path] = []
+
+    def disk_full(path, mode="r", *rest, **kw):
+        if mode == "xb" and path.endswith(".kicad_pro"):
+            board = Path(path).with_suffix(".kicad_pcb")
+            assert board.read_text(encoding="utf-8") == EDITOR
+            attempted.append(board)
+            raise OSError("disk full")
+        return open(path, mode, *rest, **kw)
+
+    def never(*a):
+        raise AssertionError("kct was run without a complete snapshot")
+
+    monkeypatch.setattr(S, "open", disk_full, raising=False)
+    error = failure(ref, d, *args, runner=never)
+
+    assert len(attempted) == 1
+    assert error["code"] == "internal_error"
+    assert error["message"] == (
+        "The snapshot could not be written to a temporary directory. See details."
+    )
+    assert error["details"] == {"exception": "disk full"}
+    assert list(private_tempdir.iterdir()) == []
 
 
 def test_missing_kicad_cli(project, monkeypatch):

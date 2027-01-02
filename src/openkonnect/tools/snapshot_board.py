@@ -264,7 +264,7 @@ def write_snapshot(capture: BoardCapture, output_dir: str | None = None) -> Snap
 def write_temporary_snapshot(capture: BoardCapture, directory: str) -> Snapshot:
     """:func:`write_snapshot` into a temporary directory the caller made.
 
-    For tools with no ``output_dir`` argument (REV-01, REV-04, MFG-04), so a failed
+    For tools with no ``output_dir`` argument (LAY-18, REV-01, REV-04, MFG-04), so a failed
     write is ``internal_error`` rather than the caller's bad argument.
     """
     try:
